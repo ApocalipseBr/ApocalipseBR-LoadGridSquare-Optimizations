@@ -22,17 +22,73 @@
  
  aparosa_BD_Mirror = aparosa_BD_Mirror or {}
  
-@@ -114,7 +115,16 @@
+@@ -43,25 +44,29 @@
+     return t
+ end
+ 
+--- 記録の中身の文字列（mirrorVer は除く。鍵を並べ替えて毎回同じにする）
+-local function shape(v)
+-    if type(v) ~= "table" then
+-        return tostring(v)
+-    end
+-    local keys, byName = {}, {}
+-    for k, val in pairs(v) do
+-        if k ~= "mirrorVer" then
+-            local name = tostring(k)
+-            table.insert(keys, name)
+-            byName[name] = val
+-        end
+-    end
+-    table.sort(keys)
+-    local parts = {}
+-    for _, name in ipairs(keys) do
+-        table.insert(parts, name .. "=" .. shape(byName[name]))
+-    end
+-    return "{" .. table.concat(parts, ",") .. "}"
++-- Compare persisted fields by key. The pending list keeps nested comparisons
++-- off the Lua call stack. Versions do not describe basement contents.
++local function sameContents(left, right)
++    local pending = {}
++    local function compare(a, b)
++        if a == b then return true end
++        if type(a) ~= "table" or type(b) ~= "table" then return false end
++        pending[#pending + 1] = { a, b }
++        return true
++    end
++
++    if not compare(left, right) then return false end
++    while #pending > 0 do
++        local pair = table.remove(pending)
++        local a, b = pair[1], pair[2]
++        for key, value in pairs(a) do
++            if key ~= "mirrorVer" and not compare(value, b[key]) then return false end
++        end
++        for key in pairs(b) do
++            if key ~= "mirrorVer" and a[key] == nil then return false end
++        end
++    end
++    return true
+ end
+ 
+ -- 記録の錨のマスの位置と、同じ地下室かを見る鍵
+@@ -85,6 +90,7 @@
+ end
+ 
+ -- 前に写した時の形（記録の表 → 形の文字列）。記録の表は記録が消えれば要らないので弱い表
++-- Keep a detached snapshot so in-place edits are visible on the next sync.
+ local mirrored = setmetatable({}, { __mode = "k" })
+ 
+ -- 読込の後、写しから戻す前は写さない（戻す前に写すと、古い記録に新しい版が付き、マスの新しい写しが古いと見なされた。
+@@ -114,7 +120,15 @@
  end
  
  -- 中身が変わった記録の写しを、錨と全てのマスへ置く（サーバーと単機）
 -function aparosa_BD_Mirror.sync()
 +local function syncRecord(cell, record, now)
-+    local s = shape(record)
-+    if mirrored[record] ~= s then
++    if not sameContents(record, mirrored[record]) then
 +        record.mirrorVer = now
 +        writeCopies(cell, record, false)
-+        mirrored[record] = s
++        mirrored[record] = copy(record)
 +    end
 +end
 +
@@ -40,7 +96,7 @@
      if isClient() or not ready then
          return
      end
-@@ -123,63 +133,107 @@
+@@ -123,70 +137,114 @@
          return
      end
      local now = getTimestampMs()
@@ -76,10 +132,10 @@
 -            record.mirrorVer = now
 -        end
          writeCopies(cell, record, true)
-         mirrored[record] = shape(record)
-     end
- end
- 
+-        mirrored[record] = shape(record)
+-    end
+-end
+-
 --- ■ 戻す
 -local pending = {}
 -local started = -1
@@ -91,6 +147,10 @@
 -    local rec = sq:getModData()[KEY]
 -    if type(rec) == "table" then
 -        table.insert(pending, rec)
++        mirrored[record] = copy(record)
++    end
++end
++
 +local pending, waitingAnchors = {}, {}
 +local waitingAnchorCount = 0
 +local ticksLeft
@@ -184,7 +244,15 @@
              local live = aparosa_BD_Expand.findRecordAt(x, y, z)
              if not live then
                  local record = copy(rec)
-@@ -208,37 +262,60 @@
+                 table.insert(aparosa_BD_Rooms.saved(), record)
+                 table.insert(changed, record)
+                 log(string.format("record restored from square copy at %d,%d,%d variant=%s", x, y, z, tostring(record.variant)))
+-            elseif identity(live) == id and (live.mirrorVer or 0) < (rec.mirrorVer or 0) and shape(live) == shape(rec) then
++            elseif identity(live) == id and (live.mirrorVer or 0) < (rec.mirrorVer or 0) and sameContents(live, rec) then
+                 -- 中身は同じで版だけ新しい（版を付ける前に保存された記録が、落ちた後に読まれた時）。版だけ合わせ、登録し直さない
+                 -- （MP の試しで、変わっていない記録 6 つまで登録し直していた。2026-10-04）
+                 live.mirrorVer = rec.mirrorVer
+@@ -208,37 +266,60 @@
              return true
          end)
          log(string.format("restored records registered: %d / %d", ok, #changed))
@@ -193,7 +261,7 @@
 +            -- copies in chunks that have yet to load can still win.
 +            if ready then
 +                writeCopies(cell, record, true)
-+                mirrored[record] = shape(record)
++                mirrored[record] = copy(record)
 +            end
 +            if aparosa_BD_Ladder then
 +                aparosa_BD_Ladder.retryRestoredRecord(cell, record)

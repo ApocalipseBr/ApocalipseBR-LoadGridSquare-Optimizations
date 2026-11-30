@@ -164,6 +164,13 @@ tick(30)
 assert(#saved == 1 and saved[1].mirrorVer == 2 and saved[1].variant == "expanded")
 assert(batches == 2 and publishes == 2 and retries == 2 and #Events.OnTick.callbacks == existingWorkers)
 
+expansion = makeSquare(16, { variant = "expanded", orient = "N", kind = "dug",
+    mirrorVer = 3, z = -1, ay = 0, ax = 8 })
+fire("LoadChunk", chunkFor(expansion))
+tick(30)
+assert(saved[1].mirrorVer == 3 and batches == 2 and publishes == 2,
+    "a newer copy with the same fields only advances the version")
+
 -- The real command keeps the full network snapshot and mirrors only the surviving record.
 server = true
 local host = saved[1]
@@ -309,3 +316,37 @@ assert(pendingSnapshot)
 aparosa_BD_Sync.publish()
 assert(not pendingSnapshot and transmissions == 2 and #copied == 2 and copied[2] == unrelated,
     "immediate publishers still scan all records and supersede the pending snapshot")
+
+-- Large records must never enter Kahlua's recursive sort when syncing.
+local originalSort = table.sort
+table.sort = function() error("mirror must compare fields without sorting") end
+aparosa_BD_Expand.tilesOf = function() return {} end
+local tiles = {}
+for i = 1, 1024 do tiles[i] = { x = i, y = 0 } end
+host.extra = tiles
+local oldVersion = host.mirrorVer
+now = now + 1
+aparosa_BD_Mirror.sync(host)
+assert(host.mirrorVer == now and host.mirrorVer ~= oldVersion)
+local snapshot = anchor:getModData()[key]
+now = now + 1
+aparosa_BD_Mirror.sync(host)
+assert(anchor:getModData()[key] == snapshot, "an equal record does not rewrite its mirror")
+
+tiles[1024].x = tostring(tiles[1024].x)
+aparosa_BD_Mirror.sync(host)
+assert(anchor:getModData()[key].extra[1024].x == "1024", "a nested type change updates the mirror")
+assert(snapshot.extra[1024].x == 1024, "the prior square copy stays detached")
+tiles[1024] = nil
+now = now + 1
+aparosa_BD_Mirror.sync(host)
+assert(anchor:getModData()[key].extra[1024] == nil, "removed fields also update the mirror")
+local savedCopy = anchor:getModData()[key]
+aparosa_BD_Rooms.reapplyAll = function() end
+fire("OnInitGlobalModData")
+fire("OnServerStarted")
+tick(120)
+now = now + 1
+aparosa_BD_Mirror.sync(host)
+assert(anchor:getModData()[key] == savedCopy, "restart preserves the existing copy of a large record")
+table.sort = originalSort
