@@ -1,6 +1,6 @@
 --- a/media/lua/shared/aparosa_BasementDig/aparosa_BD_Sync.lua
 +++ b/media/lua/shared/aparosa_BasementDig/aparosa_BD_Sync.lua
-@@ -23,13 +23,67 @@
+@@ -23,13 +23,78 @@
  local KEY = aparosa_BD_Rooms.MODDATA_KEY
  
  -- サーバーで記録が変わった後に呼ぶ。全員へ送る
@@ -36,7 +36,12 @@
 +    end
 +end
 +
++function aparosa_BD_Sync.checkpointRecord(record)
++    writeRecovery(record)
++end
++
 +function aparosa_BD_Sync.publish(changedRecord)
++    writeRecovery(changedRecord)
      if isServer() then
 -        ModData.transmit(KEY)
 -    end
@@ -47,7 +52,13 @@
 +        if library then library.Coalesce.cancel(SNAPSHOT, OWNER) end
 +        transmitSnapshot()
 +    end
-+    writeRecovery(changedRecord)
++end
++
++function aparosa_BD_Sync.publishRecovered()
++    if isServer() then
++        if library then library.Coalesce.cancel(SNAPSHOT, OWNER) end
++        transmitSnapshot()
++    end
 +end
 +
 +local function isSavedRecord(record)
@@ -61,7 +72,7 @@
 +    if not library then
 +        return aparosa_BD_Sync.publish(record)
 +    end
-+    -- The world change and recovery copies complete before the snapshot becomes eligible.
++    -- The world change and recovery checkpoint completes before the snapshot becomes eligible.
 +    -- Other BasementDig entry points can change saved records while this job waits.
 +    -- A removed record must not be recreated in square recovery data.
 +    if not recheckRecord or isSavedRecord(record) then

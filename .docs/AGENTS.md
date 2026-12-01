@@ -14,6 +14,8 @@ Use lowercase kebab-case filenames and relative Markdown links. Keep this index 
 
 - [BasementDig room registration stalls the dedicated server tick](issues/basementdig-room-registration-stutter.md) tracks the synchronous registration bottleneck.
 
+- [BasementDig recovery records amplify chunk saves](issues/basementdig-recovery-mirror-size.md) records the measured duplication and migration status.
+
 ## Reports
 
 - [2026-11-22 dedicated-server square-load snapshot](reports/2026-11-22-dedicated-server-square-load.md) records the baseline and measurement limits.

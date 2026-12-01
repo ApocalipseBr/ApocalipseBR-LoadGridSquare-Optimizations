@@ -1,5 +1,5 @@
---- a/media/lua/shared/MinidoracatBuilder/Place.lua
-+++ b/media/lua/shared/MinidoracatBuilder/Place.lua
+--- a/Place.lua
++++ b/Place.lua
 @@ -6,6 +6,8 @@
  require "MinidoracatBuilder/Cost"
  
@@ -9,7 +9,7 @@
  local Place = MinidoracatBuilder.Place or {}
  MinidoracatBuilder.Place = Place
  
-@@ -1085,6 +1087,31 @@
+@@ -1089,6 +1091,31 @@
      return { e = e, x = sq:getX(), y = sq:getY(), z = sq:getZ(), w = #list, garage = garage, north = a:isNorth(), objects = list }
  end
  
@@ -41,7 +41,7 @@
  -- 拆了退什麼（Server.dismantle 與伺服器的原地替換讀，只在伺服器）：燈、家電（Place.keyed）照伺服器帳本；一樓以下的地板照
  -- 地板帳本，現在的圖和蓋的時候一樣、這一格只有它一片地板才退；其他照 buildMaterials。單機讀檔時帳本建好之前讀進來、
  -- 還沒搬的舊地板照 buildMaterials（Place.migrate）。本工具挖的水面也照地板帳本認（Place.dig 記的那筆，圖要一樣），
-@@ -1118,18 +1145,19 @@
+@@ -1122,18 +1149,19 @@
      if not (sq and sq:getZ() <= 0 and obj:isFloor()) then return thump and obj:getBuildMaterials() or nil end
      local Floors = MinidoracatBuilder.Floors
      local e = Floors and Floors.get(obj)
@@ -67,7 +67,7 @@
  end
  
  -- 退料寫在伺服器建立的 Java 欄位 buildMaterials（原版拆解讀它），一樓以下的地板改記在地板帳本（groundFloor）；
-@@ -1634,13 +1662,28 @@
+@@ -1680,13 +1708,28 @@
              parts[#parts + 1] = ft .. "x" .. n
          end
      end
@@ -103,7 +103,7 @@
      end
      print(LOG .. "RELINK overlay e=" .. name .. " at=" .. at(sq) .. " refund=" .. table.concat(parts, ","))
      return true
-@@ -1796,6 +1839,7 @@
+@@ -1842,6 +1885,7 @@
  -- 依序放好 cells 的每一格（{ sq, spr, cost, yoff, role }）。物件一建好就記進 placed（之後出錯時拆回用；還沒加進格子的
  -- 拆回時會略過）。丟錯由呼叫端 pcall 接。
  function Place.build(kind, cells, placed)
@@ -111,7 +111,7 @@
      local first = #placed + 1
      if kind == "stairs" then
          placeStairs(cells, placed)
-@@ -2080,7 +2124,6 @@
+@@ -2127,7 +2171,6 @@
      if Floors and sq and sq:getZ() <= 0 and obj:isFloor() then Floors.forget(obj) end
      if obj:hasModData() and obj:getModData().builderEntry then wipe(obj:getBuildMaterials()) end
  end
@@ -119,30 +119,21 @@
  
  -- 原版撿起再放下是建新物件：容量、殭屍打不壞回到原版值，照目前沙盒值補回（同讀檔的 migrate；兩個都冪等，本 MOD 自己蓋的、
  -- 多人客戶端收到的再走一次不變）。記號：實心家具由原版寫回頂層（ISMoveableSpriteProps.lua:1335-1349）；不擋路的（牆櫃、
-@@ -2120,43 +2163,96 @@
+@@ -2170,7 +2213,6 @@
      end
      if send and isServer() then obj:transmitModData() end -- 物件封包已經送出（上面），序號與名字另外送
  end
 -Events.OnObjectAdded.Add(function(obj) MinidoracatBuilder.Place.onAdded(obj) end)
--
---- 讀檔時修舊版蓋的（每格載入一次，兩端都跑，重複跑結果一樣）：
----   一樓以下的地板：不給原版搬動工具拆（兩端）；只在伺服器、帳本建好時清掉 buildMaterials，本工具會拆的、圖和蓋的時候
----     一樣的先記進地板帳本（沒付料的記空表：照樣能拆、不退）。
----     ponytail: 帳本還沒建好就不搬、buildMaterials 留著（單機讀檔先 IsoWorld.init 讀格子、之後才建 GOS，
----     GameLoadingState.java:307,316；專用伺服器先建 GOS 再收連線，GameServer.java:827）。下次載入那格時再搬；要當場補再加排隊。
----   牆角柱（WallSE）：當時歸在牆，放成可穿過、不是轉角，原生尋路會連同一格的牆一起當成打不了（thumpable 的柱子說明）。
----     現在歸柱子或不列（BLOCKS_EDGE 這類）的照原版轉角柱改；現在歸柵欄這類的不動。
----   地面覆蓋（0.2.0 以前）與牆面疊圖（42.22.2-0.8.0 以前）是獨立物件（Rules.onFloor、Rules.onWall）：只在伺服器排隊，
----     帳本建好之後的下一個 tick 改掛（Place.relink；牆面疊圖那條邊沒有牆的照舊留著，之後那條邊有牆、再讀檔時才掛）。
----     讀檔回呼裡不移除物件：這時正在列這一格的物件，單機的帳本也還沒建（同上）。
----   本 MOD 蓋的（含門、燈）：「殭屍打不壞」「殭屍敲不破門」「容器容量倍率」照目前的沙盒值重設（Place.harden、
----     Place.fitContainers）。LoadGridsquare 早於註冊原生尋路（IsoChunk.java:3834,3864），尋路吃得到改過的值。兩端各自照
----     載入時的沙盒值算、不另外同步：多人中途改了選項，伺服器還載入著的那一帶照舊，送給客戶端的是記憶體裡的物件
----     （PlayerDownloadServer.java:230-234），客戶端重新載入時卻照新值算，兩端不一致到伺服器也重新載入那一帶為止（重開服，或附近
----     沒人、伺服器卸載那一格後再載入，ServerMap.java:563-586）。
----     改了選項後要重新載入才套用（使用者 2026-11-01 選）。
+ 
+ -- 讀檔時修舊版蓋的（每格載入一次，兩端都跑，重複跑結果一樣）：
+ --   一樓以下的地板：不給原版搬動工具拆（兩端）；只在伺服器、帳本建好時清掉 buildMaterials，本工具會拆的、圖和蓋的時候
+@@ -2189,26 +2231,98 @@
+ --     沒人、伺服器卸載那一格後再載入，ServerMap.java:563-586）。
+ --     改了選項後要重新載入才套用（使用者 2026-11-01 選）。
+ --   圖塊包拿掉後的空圖門、窗簾：只在伺服器排隊，下一個 OnTickEvenPaused 換成原版門、窗簾拆掉（下面「空圖門」一段）。
 -local relinkQueue, relinking = {}, false
 -local function relinkTick()
+-    local R = MinidoracatBuilder.RoofShow if R then R.restore() end -- 讀檔時掛的 OnTick 第一次排在 RoofShow 換上之後；relink 改物件
 -    local Overlays = MinidoracatBuilder.Overlays
 -    if not (Overlays and Overlays.instance) then return end
 -    local list = relinkQueue
@@ -193,6 +184,8 @@
 +end
 +
 +local function migrationTick()
++    local roof = MinidoracatBuilder.RoofShow
++    if roof then roof.restore() end
 +    local deadline = getTimestampMs() + JOB_BUDGET_MS
 +    local Floors, Overlays = MinidoracatBuilder.Floors, MinidoracatBuilder.Overlays
 +    local count = 0
@@ -251,7 +244,7 @@
  end
  
  -- 改之前可不可打：isThumpable() 在同一條邊有木板時一律回 true（IsoThumpable.java:1693-1695；isBarricaded 只比方向，
-@@ -2171,9 +2267,10 @@
+@@ -2223,9 +2337,10 @@
  
  -- 讀檔時照目前的沙盒值重設「殭屍打不壞」「殭屍敲不破門」（建造時已照當下的值設好）。只改和設定不一致的：兩個選項都關、
  -- 沒改過的物件什麼都不動
@@ -264,7 +257,7 @@
          if on == (obj:getThumpDmg() >= PROOF_DMG - 3) then return end
          if on then
              obj:setThumpDmg(proofDmg(wasThumpable(obj), obj:getThumpDmg()))
-@@ -2183,16 +2280,21 @@
+@@ -2235,16 +2350,21 @@
              obj:setIsThumpable(k % 2 == 1)
              obj:setThumpDmg(k >= 2 and 1 or 8) -- 8＝IsoThumpable 的預設（IsoThumpable.java:106）
          end
@@ -292,93 +285,105 @@
          end
      end
  end
-@@ -2201,14 +2303,14 @@
- -- 100（ItemContainer.java:170），伺服器搬東西照它檢查（TransactionManager.java:247-253,272-278），設更大也放不進去。原本的容量
- -- 照引擎建容器的算法（IsoObject.java:5272-5291；沒寫時一般 50、冷凍庫 15，ItemContainer.java:93）；認不出來的不動，本來就 ≥100 的
- -- 算出來也是 100，和 getCapacity 一樣，不動。容量隨存檔（ItemContainer.java:2487,2506）。建造時在送給玩家之前設，讀檔時兩端照目前的值重設
+@@ -2276,7 +2396,7 @@
+     return nil
+ end
+ 
 -function Place.fitContainers(obj)
 +function Place.fitContainers(obj, settings)
      local n = obj:getContainerCount()
      if n == 0 then return end
      local spr = obj:getSprite()
-     local p = spr and spr:getProperties()
-     if not p then return end
+@@ -2285,7 +2405,7 @@
+     local md = obj:hasModData() and obj:getModData()
+     if md and upgraded(md, n) then return end
      -- 倍率照百分之一取整、再用整數算四捨五入：二進位存不準的倍率直接乘，會在 .5 邊界少一格（50×1.15、15×4.1；滑桿一格 0.1 也會碰到）
 -    local m = math.floor((tonumber(Entry.settings().ContainerCapacityMultiplier) or 1) * 100 + 0.5)
 +    local m = math.floor((tonumber((settings or Entry.settings()).ContainerCapacityMultiplier) or 1) * 100 + 0.5)
+     if m == 100 and not (md and md.builderCap) then return end -- 倍率 1 套下面同一條算式就是圖塊原值
+     local mine = false
      for i = 0, n - 1 do
-         local c = obj:getContainerByIndex(i)
-         local base
-@@ -2224,32 +2326,33 @@
-     end
+@@ -2768,32 +2888,36 @@
+     kick()
  end
  
 -function Place.migrate(obj)
 -    local md = obj:hasModData() and obj:getModData() -- 每個特殊物件都走這裡，Java 呼叫只做一次
 -    if not (md and md.builderEntry) then
--        -- 原版撿起再放下的（onAdded）：在特殊物件裡（原版放下用 AddSpecialObject，存檔記旗標，IsoGridSquare.java:2856,3147,3233），
--        -- 照目前的倍率補容量
 +function Place.migrate(obj, settings, authoritative, runtimeOnly)
 +    local md = obj:hasModData() and obj:getModData()
 +    local id = md and md.builderEntry
 +    if not id then
+         -- 原版撿起再放下的（onAdded）：在特殊物件裡（原版放下用 AddSpecialObject，存檔記旗標，IsoGridSquare.java:2856,3147,3233），
+         -- 照目前的倍率補容量
          local moved = md and movedEntry(md)
--        if moved and Place.keyed(obj) then Place.harden(obj) end -- 撿放過的家電（onAdded）；讀檔早於註冊尋路，不必重推
 +        local changed
          if moved then
--            Place.fitContainers(obj)
--            -- 舊版撿放過的只有巢狀記號：補上，再撿放才認得。客戶端可能已經拿到沒有序號的這一格，所以送一次
-+            if Place.keyed(obj) then changed = Place.harden(obj, settings) end
-+            Place.fitContainers(obj, settings)
+             local ok, cap = Place.built(obj, moved)
+-            if ok and Place.keyed(obj) then Place.harden(obj) end -- 撿放過的家電（onAdded）；讀檔早於註冊尋路，不必重推
+-            if ok or cap then Place.fitContainers(obj) end
++            if ok and Place.keyed(obj) then changed = Place.harden(obj, settings) end
++            if ok or cap then Place.fitContainers(obj, settings) end
+             -- 舊版撿放過的只有巢狀記號：補上，再撿放才認得。客戶端可能已經拿到沒有序號的這一格，所以送一次
              if markMovable(obj, moved) and isServer() then obj:transmitModData() end
          end
--        -- 雙開門第 2、3 片開關過就換成沒記號、耐久照預設的新物件（IsoDoor.java:2738-2742）：照第一片認，讀檔時重套「殭屍敲不破門」
--        -- （第一片那格還沒載入時這次漏掉，下次讀檔再補）；同一場裡開關的由 Place.reharden 補
--        if instanceof(obj, "IsoDoor") and Place.ourDoor(obj) then Place.harden(obj) end
+-        if textureName(obj) == nil then return queueOrphan(obj) end -- 圖塊包拿掉了（上面「空圖門」一段）
+         -- 雙開門第 2、3 片開關過就換成沒記號、耐久照預設的新物件（IsoDoor.java:2738-2742）：照第一片認，讀檔時重套「殭屍敲不破門」
+         -- （第一片那格還沒載入時這次漏掉，下次讀檔再補）；同一場裡開關的由 Place.reharden 補
+-        if instanceof(obj, "IsoDoor") and Place.ourDoor(obj) and Place.built(obj) then Place.harden(obj) end
 -        return
--    end
--    if Place.onLoaded then Place.onLoaded(obj) end -- 客戶端登記開關，房間重建後補切房間燈（Client.lua）
--    Place.harden(obj)
--    Place.fitContainers(obj)
-+        -- An unmarked door may belong to a group whose marked anchor is in a neighboring chunk.
 +        local door = instanceof(obj, "IsoDoor")
-+        if door and Place.ourDoor(obj) then Place.harden(obj, settings) end
++        if door and Place.ourDoor(obj) and Place.built(obj) then Place.harden(obj, settings) end
 +        return changed, false, moved or door
-+    end
-+
-+    if Place.onLoaded then Place.onLoaded(obj) end
-+    local changed = Place.harden(obj, settings)
-+    Place.fitContainers(obj, settings)
+     end
+     if Place.onLoaded then Place.onLoaded(obj) end -- 客戶端登記開關，房間重建後補切房間燈（Client.lua）
+-    local ok, cap = Place.built(obj, md.builderEntry)
+-    if ok then Place.harden(obj) end
+-    if ok or cap then Place.fitContainers(obj) end
++    local ok, cap = Place.built(obj, id)
++    local changed
++    if ok then changed = Place.harden(obj, settings) end
++    if ok or cap then Place.fitContainers(obj, settings) end
      local sq = obj:getSquare()
--    -- 這一格的區域位元對一次（上面的 recheck）。門也排：車庫門、柵欄門自己帶牆屬性，那格可能沒有本工具別的東西
--    if sq and not isClient() then
 +    if authoritative == nil then authoritative = not isClient() end
-+    -- Keep upstream's region repair for marked objects, including cache hits
-+    -- and stair landings that can be in a neighboring chunk.
+     -- 這一格的區域位元對一次（上面的 recheck）。門也排：車庫門、柵欄門自己帶牆屬性，那格可能沒有本工具別的東西
+-    if sq and not isClient() then
 +    if sq and authoritative then
          local x, y, z = sq:getX(), sq:getY(), sq:getZ()
          Place.recheck(x, y, z)
--        -- 樓梯頂片：上一層的平台是一般地板物件，讀檔時列不到（Dismantle.lua 的 stairInto：W 型頂片在平台東邊、N 型在南邊）
-         if sq:has(T.stairsTW) then
-             Place.recheck(x - 1, y, z + 1)
-         elseif sq:has(T.stairsTN) then
-@@ -2257,51 +2360,260 @@
+         -- 樓梯頂片：上一層的平台是一般地板物件，讀檔時列不到（Dismantle.lua 的 stairInto：W 型頂片在平台東邊、N 型在南邊）
+@@ -2804,67 +2928,299 @@
          end
      end
      if not instanceof(obj, "IsoThumpable") then
--        -- 舊存檔的家電（newAppliance 以前沒記）
+-        if textureName(obj) == nil then return queueOrphan(obj) end -- 本工具蓋的門、窗簾，圖塊包拿掉了
+         -- 舊存檔的家電（newAppliance 以前沒記）
 -        if markMovable(obj, md.builderEntry) and isServer() then obj:transmitModData() end
 -        return
--    end
--    if obj:getName() == nil then obj:setName(md.builderEntry) end -- 0.3.0 以前蓋的沒有名稱（見 thumpable 的 setName）
--    if not sq then return end
 +        if markMovable(obj, id) and isServer() then obj:transmitModData() end
 +        return changed, false, true
-+    end
-+
-+    if not runtimeOnly and obj:getName() == nil then obj:setName(id) end
+     end
+     -- 名稱一定要有（見 thumpable 的 setName）。上面 Place.built 認不得的（0.3.0 以前蓋、之後沒照選項改過）補空字串：不當成認得的依據
+     if obj:getName() == nil then obj:setName("") end
+-    if not sq then return end
 +    if not sq then return changed, false, true end
      local spr = obj:getSprite()
+     -- 1.7.0 以前只帶 BlocksPlacement 的也擋整格（thumpable 那段）：清掉，車才開得過。兩端都跑（客戶端自己算車的碰撞）；
+     -- 先查旗標，沒擋整格的只多這一次呼叫。客戶端的 Place.built 一律認，這裡另照伺服器那一句（nameMatches）核對名稱：記號可能是
+     -- 別的客戶端同步進來的，兩端認的要一樣，車的碰撞才一致。名稱跟著區塊資料送到客戶端（IsoObject 的存檔與送區塊同一套）。
+     -- shortcut: 帶 solid 的格邊舊物件（原版加 CommunityTilePack 共 27 張圖）不回修，
+     -- 要查種類，每件實心家具讀檔都得多分類一次；有人回報再補
++    local collisionChanged
+     if ok and obj:isBlockAllTheSquare() and spr and not obj:isStairs()
+-        and (not isClient() or nameMatches(obj, md.builderEntry)) then
++        and (authoritative or nameMatches(obj, id)) then
+         local p = spr:getProperties()
+         if not (p:has(F.solid) or p:has(F.solidtrans)) then
+             obj:setBlockAllTheSquare(false)
+-            sq:RecalcProperties()
++            collisionChanged = true
+         end
+     end
      if groundFloor(obj, sq) then
          if obj:isDismantable() then obj:setIsDismantable(false) end
 -        local Floors = MinidoracatBuilder.Floors
@@ -400,15 +405,15 @@
 +        if authoritative then
 +            local Floors = MinidoracatBuilder.Floors
 +            if Floors and Floors.instance then
-+                return changed, false, true, not migrateFloorRefund(obj, id, spr)
++                return changed, collisionChanged, true, not migrateFloorRefund(obj, id, spr)
 +            end
 +            queueMigration(floorJobs, obj, sq)
-+            return changed, false, true, true
++            return changed, collisionChanged, true, true
 +        end
 +    elseif not runtimeOnly then
 +        if spr and authoritative and spr:getName() == id and hangs(spr) then
 +            queueMigration(overlayJobs, obj, sq)
-+            return changed, false, true, true
++            return changed, collisionChanged, true, true
 +        end
 +        if spr and not obj:isCorner() and isLegacyCornerSprite(spr) then
              obj:setCorner(true)
@@ -420,10 +425,10 @@
 --- 這兩個 Java 方法預先從方法表取出、以格子／清單為第一個引數直接呼叫：同一個方法、同樣的引數，只省下每次 sq:method() 的
 --- tableget／getmetatable 查表（KahluaThread.java:1113-1148,1195-1240；同 ServerPatch 的 MSP_VfeLoadSlim）。specialObjects 一定是
 --- ArrayList（IsoGridSquare.java:323，final）；兩個類別兩端都有暴露（LuaManager.java:1705,2186），取不到時照一般寫法
-+            return true, true, true
++            collisionChanged = true
 +        end
 +    end
-+    return changed, false, true
++    return changed, collisionChanged, true
 +end
 +
  local squareMethods = __classmetatables and IsoGridSquare and __classmetatables[IsoGridSquare.class]
@@ -434,10 +439,10 @@
 -Events.LoadGridsquare.Add(function(sq)
 -    local list = getSpecialObjects(sq)
 -    local n = listSize(list)
+-    if waiting then kick() end -- 空圖門在等鄰格載入：等的是「鄰格載入」，空格也算（kick 一幀最多掛一次 fixTick）
 -    if n == 0 then return end
 -    local migrate = MinidoracatBuilder.Place.migrate
 -    for i = 0, n - 1 do migrate(list:get(i)) end
-+
 +local CHUNK_AREA = CHUNK_SIZE * CHUNK_SIZE
 +
 +local function finishChunkScan(job, completed)
@@ -537,7 +542,7 @@
 +            local size = listSize(objects)
 +            if job.size and job.size ~= size then job.index = 0 end
 +            job.size = size
-+            local changed, cornerChanged
++            local changed, collisionChanged
 +            while job.index < size and steps < MAX_SCAN_STEPS_PER_TICK do
 +                -- On an otherwise idle tick, allow one resumed object visit so a slow
 +                -- square lookup cannot leave the cursor stuck at the same object forever.
@@ -548,10 +553,10 @@
 +                if obj and not (job.seen and job.seen[obj]) then
 +                    if not job.seen then job.seen = {} end
 +                    job.seen[obj] = true
-+                    local ok, pathChanged, corner, candidate, pending = pcall(Place.migrate, obj, settings, authoritative, job.targets ~= nil)
++                    local ok, pathChanged, collision, candidate, pending = pcall(Place.migrate, obj, settings, authoritative, job.targets ~= nil)
 +                    if ok then
 +                        changed = changed or pathChanged
-+                        cornerChanged = cornerChanged or corner
++                        collisionChanged = collisionChanged or collision
 +                        job.candidate = job.candidate or candidate
 +                        job.pending = job.pending or pending
 +                    else
@@ -560,19 +565,44 @@
 +                    end
 +                end
 +            end
-+            if cornerChanged then sq:RecalcAllWithNeighbours(true) end
-+            if changed then sq:setSquareChanged() end
++            if collisionChanged then
++                sq:RecalcProperties() -- Clears the chunk collision cache and schedules physics.
++                sq:RecalcAllWithNeighbours(true)
++            end
++            if changed or collisionChanged then sq:setSquareChanged() end
 +            if job.index < size then break end
 +            advanceScanSquare(job)
 +        end
 +    end
 +end
 +
-+onLoadChunk = function(chunk)
++-- Detect orphan doors and curtains before the same frame's OnTickEvenPaused.
++-- These objects can fail serialization, so discovery cannot wait behind the
++-- migration queue or trust an index written before a tile pack disappeared.
++local function discoverOrphans(chunk, firstZ, maxZ)
++    if waiting then kick() end
++    for z = firstZ, maxZ do
++        for x = 0, CHUNK_SIZE - 1 do
++            for y = 0, CHUNK_SIZE - 1 do
++                local sq = chunk:getGridSquare(x, y, z)
++                if sq then
++                    local list = getSpecialObjects(sq)
++                    for i = 0, listSize(list) - 1 do
++                        local obj = list:get(i)
++                        if textureName(obj) == nil then queueOrphan(obj) end
++                    end
++                end
++            end
++        end
++    end
++end
++
++onLoadChunk = function(chunk, discoverMissingTiles)
 +    local firstZ, maxZ = chunk:getMinLevel(), chunk:getMaxLevel()
 +    if firstZ > maxZ then return end
 +    local indexTable, anchor, coordinate, targets = Cache.index()
 +    if not isClient() then
++        if discoverMissingTiles then discoverOrphans(chunk, firstZ, maxZ) end
 +        anchor = Cache.anchor(chunk)
 +        if anchor then
 +            coordinate = Cache.key(anchor)
@@ -654,7 +684,7 @@
 +    objectChanged(obj)
 +    MinidoracatBuilder.Place.onAdded(obj)
 +end)
-+Events.LoadChunk.Add(onLoadChunk)
++Events.LoadChunk.Add(function(chunk) onLoadChunk(chunk, true) end)
 +ApocalipseBR_BuilderChunkHookReady = true
  
  return Place

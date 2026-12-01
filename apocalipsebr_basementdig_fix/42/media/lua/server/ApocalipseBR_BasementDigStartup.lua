@@ -7,5 +7,5 @@ end
 Events.OnServerStarted.Add(function()
     report(ApocalipseBR_BasementChunkHookReady, "aparosa_BD_Build.lua", "chunk hook")
     report(ApocalipseBR_BasementLadderHookReady, "aparosa_BD_Ladder.lua", "ladder sprite hooks")
-    report(ApocalipseBR_BasementRecoveryReady, "aparosa_BD_Mirror.lua", "record recovery timer")
+    report(ApocalipseBR_BasementRecoveryReady, "aparosa_BD_Mirror.lua", "record recovery and migration")
 end)

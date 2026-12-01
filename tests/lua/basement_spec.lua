@@ -3,6 +3,31 @@ isClient = function() return client end
 isServer = function() return server end
 aparosa_BD_Rooms = { log = function() end }
 aparosa_BD_Check = { BOTTOM = -32 }
+local worldData = { digs = {} }
+local storage, writeFails, writes = {}, false, 0
+local function writer(path)
+    if writeFails then return nil end
+    local values = {}
+    local function write(_, v) values[#values + 1] = v end
+    return { writeUTF = write, writeDouble = write, writeByte = write, writeBoolean = write,
+        writeInt = write, close = function() storage[path] = values; writes = writes + 1 end }
+end
+local function reader(path)
+    local values = storage[path]
+    if not values then return nil end
+    local i = 0
+    local function read()
+        i = i + 1
+        assert(values[i] ~= nil, "truncated checkpoint")
+        return values[i]
+    end
+    return { readUTF = read, readDouble = read, readByte = read, readBoolean = read,
+        readInt = read, read = function() return values[i + 1] and 0 or -1 end, close = function() end }
+end
+getFileInput, getFileOutput = reader, writer
+getWorld = function() return { getGameMode = function() return "server" end } end
+getCurrentSaveName = function() return "isolated" end
+ModData = { getOrCreate = function() return worldData end }
 local function load(name)
     load_patch("apocalipsebr_basementdig_fix", "media/lua/shared/aparosa_BasementDig/aparosa_BD_" .. name .. ".lua")
 end
@@ -11,7 +36,7 @@ local dependencies = {
     ZExtent = true, Build = true, Expand = true, SwitchMove = true, Sync = true,
     Sandbox = true, Owner = true,
 }
-local queuedCommands, pendingSnapshot = {}, nil
+local queuedCommands, pendingSnapshot, cleanupStep = {}, nil, nil
 local overBudget, checkpointChecks = false, 0
 local library = {
     Commands = { onClientCommandJob = function(module, command, handler, owner)
@@ -25,6 +50,12 @@ local library = {
     Jobs = { checkpoint = function()
         checkpointChecks = checkpointChecks + 1
         return overBudget
+    end, forMod = function(owner)
+        assert(owner == "aparosa_BasementDig")
+        return { start = function(callback)
+            cleanupStep = callback
+            return {}
+        end }
     end },
     Coalesce = {
         latest = function(key, callback, delayMs, owner)
@@ -40,9 +71,20 @@ local library = {
 }
 require = function(name)
     if name == "ApocalipseBR_BPLib" then return library end
+    if name:match("^ApocalipseBR_BasementDig/") then
+        return load_patch("apocalipsebr_basementdig_fix", "media/lua/shared/" .. name .. ".lua")
+    end
     local module = name:match("^aparosa_BasementDig/aparosa_BD_(%w+)$")
     assert(dependencies[module], name)
 end
+
+local identity = require "ApocalipseBR_BasementDig/Identity"
+local registry = { digs = { {}, { apocbrBasementId = 9 }, { apocbrBasementId = 9 } } }
+identity.assign(registry)
+assert(registry.digs[1].apocbrBasementId == 10 and registry.digs[2].apocbrBasementId == 9)
+assert(registry.digs[3].apocbrBasementId == 11 and registry.apocbrNextBasementId == 12)
+identity.assign(registry)
+assert(registry.digs[1].apocbrBasementId == 10 and registry.apocbrNextBasementId == 12)
 
 local onLadder
 MapObjects = { OnLoadWithSprite = function(sprites, callback, priority)
@@ -90,7 +132,7 @@ fire("OnServerStarted")
 assert(ApocalipseBR_BasementRecoveryReady, "the server startup callback armed record recovery")
 
 local key = "aparosa_BD_record"
-local saved, batches, publishes, retries = {}, 0, 0, 0
+local saved, batches, publishes, retries = worldData.digs, 0, 0, 0
 aparosa_BD_Rooms.saved = function() return saved end
 aparosa_BD_Rooms.registerRecordsBatch = function(changed)
     assert(#changed == 1 and changed[1] == saved[1])
@@ -101,7 +143,7 @@ aparosa_BD_Expand = {
     findRecordAt = function() return saved[1] end,
     tilesOf = function() return {} end,
 }
-aparosa_BD_Sync = { publish = function() publishes = publishes + 1 end }
+aparosa_BD_Sync = { publishRecovered = function() publishes = publishes + 1 end }
 aparosa_BD_Ladder.retryRestoredRecord = function(_, record)
     assert(record == saved[1])
     retries = retries + 1
@@ -114,19 +156,24 @@ local function makeSquare(x, record, floor)
         getX = function() return x end,
         getY = function() return 0 end,
         getFloor = function() return floor end,
+        flagForHotSave = function() data.hotSaved = true end,
         getObjects = function() return { isEmpty = function() return false end } end,
-        hasModData = function() return data[key] ~= nil end,
+        hasModData = function() for _ in pairs(data) do return true end; return false end,
         getModData = function() return data end,
     }
 end
+local loaded = {}
 local function chunkFor(square)
-    return {
+    local chunk = {
+        getLoadID = function() return square:getX() end,
         getMinLevel = function() return -1 end,
         getMaxLevel = function() return 0 end,
         getGridSquare = function(_, x, y, z)
-            if x == 0 and y == 0 and z == -1 then return square end
+            if x == 0 and y == 0 and (z == -1 or z == 0) then return square end
         end,
     }
+    loaded[square:getX()] = chunk
+    return chunk
 end
 getCell = function()
     return {
@@ -136,7 +183,7 @@ getCell = function()
                 if x == 16 then return expansion end
             end
         end,
-        getChunkForGridSquare = function() return anchor and true end,
+        getChunkForGridSquare = function(_, x) return loaded[x] end,
     }
 end
 local function tick(times)
@@ -148,7 +195,7 @@ end
 
 expansion = makeSquare(16, copyAt(1, "initial"))
 fire("LoadChunk", chunkFor(expansion))
-tick(120)
+tick(125)
 assert(#saved == 0 and aparosa_BD_Mirror.hasWaitingAnchors(), "wait for an unloaded anchor")
 anchor = makeSquare(8, nil, true)
 -- This case isolates recovery from the existing, independent level marker path.
@@ -156,20 +203,24 @@ aparosa_BD_Check.BOTTOM = -1
 fire("LoadChunk", chunkFor(anchor))
 tick(30)
 assert(#saved == 1 and saved[1].mirrorVer == 1 and not aparosa_BD_Mirror.hasWaitingAnchors())
-assert(anchor:getModData()[key].mirrorVer == 1 and batches == 1 and publishes == 1 and retries == 1)
+local id = saved[1].apocbrBasementId
+assert(id and batches == 1 and publishes == 1 and retries == 1)
+assert(not expansion:getModData()[key] and expansion:getModData().apocbrBasementId == id)
+assert(expansion:getModData().apocbrBasementRevision == 1 and expansion:getModData().hotSaved)
 
 expansion = makeSquare(16, copyAt(2, "expanded"))
+writeFails = true
 fire("LoadChunk", chunkFor(expansion))
-tick(30)
+tick(10)
 assert(#saved == 1 and saved[1].mirrorVer == 2 and saved[1].variant == "expanded")
-assert(batches == 2 and publishes == 2 and retries == 2 and #Events.OnTick.callbacks == existingWorkers)
-
-expansion = makeSquare(16, { variant = "expanded", orient = "N", kind = "dug",
-    mirrorVer = 3, z = -1, ay = 0, ax = 8 })
+assert(expansion:getModData()[key], "a failed checkpoint must retain newer legacy evidence")
+writeFails = false
+getTimestampMs = function() return 100 end
+aparosa_BD_Mirror.sync()
 fire("LoadChunk", chunkFor(expansion))
-tick(30)
-assert(saved[1].mirrorVer == 3 and batches == 2 and publishes == 2,
-    "a newer copy with the same fields only advances the version")
+tick(10)
+assert(not expansion:getModData()[key] and expansion:getModData().apocbrBasementId == id)
+assert(batches == 2 and publishes == 2 and retries == 2 and #Events.OnTick.callbacks == existingWorkers)
 
 -- The real command keeps the full network snapshot and mirrors only the surviving record.
 server = true
@@ -193,7 +244,8 @@ local east = { RecalcAllWithNeighbours = refresh("east") }
 expansion.RecalcAllWithNeighbours = refresh("center")
 expansion.getFloor = function() return true end
 getCell = function()
-    return { getGridSquare = function(cell, x, y, z)
+    return { getChunkForGridSquare = function(_, x) return loaded[x] end,
+        getGridSquare = function(cell, x, y, z)
         if y == 0 and z == -1 then
             if x == 15 then return west end
             if x == 17 then return east end
@@ -258,10 +310,10 @@ local libraryEnabled = false
 getActivatedMods = function()
     return { contains = function(_, modId) return libraryEnabled and modId == "apocalipsebr_bplib" end }
 end
-ModData = { transmit = function(name)
+ModData.transmit = function(name)
     assert(name == aparosa_BD_Rooms.MODDATA_KEY and #saved == 2 and saved[2] == unrelated)
     transmissions = transmissions + 1
-end }
+end
 load("Sync")
 load("Adopt")
 local command = { x = 16, y = 0, z = -1 }
@@ -285,6 +337,7 @@ fire("OnClientCommand", "aparosa_BasementDig", "adopt", player, command)
 assert(not pendingSnapshot and transmissions == 0 and not host.extra)
 local resumeAdoption = table.remove(queuedCommands, 1)()
 assert(checkpointChecks == 1 and type(resumeAdoption) == "function")
+local adoptionRevision = host.mirrorVer
 assert(host.extra[1].adopted and #saved == 2 and recalcs == 0, "the first pause follows the structural edit")
 assert(not pendingSnapshot and transmissions == 0 and #copied == 0 and notice == limitNotice)
 west = { RecalcAllWithNeighbours = refresh("west") }
@@ -297,16 +350,16 @@ assert(not pendingSnapshot and #copied == 0 and notice == limitNotice)
 now, overBudget = now + 1000, false
 assert(resumeAdoption() == true, "the continuation completes the original command job")
 assert(table.concat(recalcOrder, ",") == "west,center,east")
-assert(pendingSnapshot and transmissions == 0 and #copied == 1 and copied[1] == host and frozen == 2 and recalcs == 3)
-assert(host.extra[1].adopted and anchor:getModData()[key].mirrorVer == now)
+assert(pendingSnapshot and transmissions == 0 and #copied == 0 and frozen == 2 and recalcs == 3)
+assert(host.extra[1].adopted and host.mirrorVer == adoptionRevision and not anchor:getModData()[key])
 assert(slowAdoptLog and slowAdoptLog:find(
     "applyMs=141 roomRegistrationMs=101 dirtEdgesMs=7 neighborhoodRecalcMs=33 publicationWorkMs=0", 1, true))
-assert(expansion:getModData()[key].joined[1].ax == merged.ax and unrelated.mirrorVer == nil)
+assert(not expansion:getModData()[key] and unrelated.mirrorVer == nil)
 assert(notice == "IGUI_aparosa_BasementAdopt_Done")
 aparosa_BD_Sync.publishAdoption(merged, true)
-assert(#copied == 1, "a removed record cannot gain a new recovery copy after yielding")
+assert(#copied == 0, "a removed record cannot gain a new recovery copy after yielding")
 aparosa_BD_Sync.publishAdoption(host)
-assert(pendingSnapshot and transmissions == 0 and #copied == 1)
+assert(pendingSnapshot and transmissions == 0 and #copied == 0)
 local send = pendingSnapshot
 pendingSnapshot = nil
 send()
@@ -314,39 +367,40 @@ assert(transmissions == 1, "completed adoptions share one full broadcast")
 aparosa_BD_Sync.publishAdoption(host)
 assert(pendingSnapshot)
 aparosa_BD_Sync.publish()
-assert(not pendingSnapshot and transmissions == 2 and #copied == 2 and copied[2] == unrelated,
+assert(not pendingSnapshot and transmissions == 2 and #copied == 0,
     "immediate publishers still scan all records and supersede the pending snapshot")
+local previouslyWritten = writes
+aparosa_BD_Mirror.sync()
+assert(writes == previouslyWritten, "publishing an unchanged registry does not rewrite a checkpoint")
 
--- Large records must never enter Kahlua's recursive sort when syncing.
-local originalSort = table.sort
-table.sort = function() error("mirror must compare fields without sorting") end
-aparosa_BD_Expand.tilesOf = function() return {} end
-local tiles = {}
-for i = 1, 1024 do tiles[i] = { x = i, y = 0 } end
-host.extra = tiles
-local oldVersion = host.mirrorVer
-now = now + 1
-aparosa_BD_Mirror.sync(host)
-assert(host.mirrorVer == now and host.mirrorVer ~= oldVersion)
-local snapshot = anchor:getModData()[key]
-now = now + 1
-aparosa_BD_Mirror.sync(host)
-assert(anchor:getModData()[key] == snapshot, "an equal record does not rewrite its mirror")
+-- One chunk cleanup job uses the shared lane and honors its budget.
+local legacy = makeSquare(16, copyAt(2, "expanded"))
+legacy:getModData().anotherMod = "keep"
+fire("LoadChunk", chunkFor(legacy))
+assert(cleanupStep and #Events.OnTick.callbacks == existingWorkers)
+local steps = 0
+while not cleanupStep(nil, function() return true end) do
+    steps = steps + 1
+    assert(steps < 40)
+end
+assert(steps > 1 and not legacy:getModData()[key] and legacy:getModData().anotherMod == "keep")
 
-tiles[1024].x = tostring(tiles[1024].x)
-aparosa_BD_Mirror.sync(host)
-assert(anchor:getModData()[key].extra[1024].x == "1024", "a nested type change updates the mirror")
-assert(snapshot.extra[1024].x == 1024, "the prior square copy stays detached")
-tiles[1024] = nil
-now = now + 1
-aparosa_BD_Mirror.sync(host)
-assert(anchor:getModData()[key].extra[1024] == nil, "removed fields also update the mirror")
-local savedCopy = anchor:getModData()[key]
+-- An old GlobalModData checkpoint must recover the current record from the sidecar.
 aparosa_BD_Rooms.reapplyAll = function() end
+local durableVersion = host.mirrorVer
+local durableId = host.apocbrBasementId
+worldData.digs = { copyAt(1, "old-global") }
+worldData.apocbrCheckpoint = 1
 fire("OnInitGlobalModData")
 fire("OnServerStarted")
-tick(120)
-now = now + 1
-aparosa_BD_Mirror.sync(host)
-assert(anchor:getModData()[key] == savedCopy, "restart preserves the existing copy of a large record")
-table.sort = originalSort
+assert(worldData.digs[1].apocbrBasementId == durableId)
+assert(worldData.digs[1].mirrorVer == durableVersion and worldData.digs[1].extra[1].adopted)
+
+-- A torn newer slot falls back to the preceding complete slot.
+for _, values in pairs(storage) do
+    if values[2] == worldData.apocbrCheckpoint then values[#values] = nil end
+end
+worldData.digs = {}
+worldData.apocbrCheckpoint = 0
+fire("OnInitGlobalModData")
+assert(worldData.digs[1].apocbrBasementId == durableId)

@@ -43,7 +43,7 @@
      local registered
      if isNew then
          registered = aparosa_BD_Rooms.registerRecord(record, true)
-@@ -148,17 +159,56 @@
+@@ -148,17 +159,60 @@
          end
          return false, "registration"
      end
@@ -60,7 +60,11 @@
 +        timing.edges = recalcStart - edgesStart
 +        timing.recalc = 0
 +    end
-+    local applyBeforeRecalcMs = checkpoint and (recalcStart - started)
++    if checkpoint then
++        -- The edit is registered. Persist it before the refresh job can yield.
++        aparosa_BD_Sync.checkpointRecord(record)
++    end
++    local applyBeforeRecalcMs = checkpoint and (getTimestampMs() - started)
 +    local nextSquare = 0
 +    local function refreshNeighborhood()
 +        local refreshStart = timing and getTimestampMs()
@@ -108,7 +112,7 @@
  end
  
  -- 併合の結果を頭上に出す（利用者 2026-10-02「可以在併入完成後加一個訊息提示例如：併入成功或失敗的訊息？」。
-@@ -221,7 +271,7 @@
+@@ -221,7 +275,7 @@
  Events.OnFillWorldObjectContextMenu.Add(onFillMenu)
  
  -- サーバー: 客からの「加えて」を受ける。客の言うマスをそのまま信じず、apply の中の validate で見直す
@@ -117,7 +121,7 @@
      if module ~= COMMAND_MODULE or command ~= "adopt" or type(args) ~= "table" then
          return
      end
-@@ -236,11 +286,36 @@
+@@ -236,11 +290,36 @@
          aparosa_BD_Adopt.notify(player, false, why)
          return
      end

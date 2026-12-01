@@ -1,7 +1,7 @@
 local Cache = {}
 local DATA = "ApocalipseBR.MinidoracatBuilderMigration"
 local STAMP = "ApocalipseBR_MinidoracatBuilderMigrationStamp"
-local REVISION = 1
+local REVISION = 2
 local SIZE = 8
 local EMPTY = {}
 local data
