@@ -1,7 +1,7 @@
 local client, server = true, false
 isClient = function() return client end
 isServer = function() return server end
-aparosa_BD_Rooms = { log = function() end }
+aparosa_BD_Rooms = { log = function() end, live = {}, rectsOf = function() return {} end }
 aparosa_BD_Check = { BOTTOM = -32 }
 local worldData = { digs = {} }
 local storage, writeFails, writes = {}, false, 0
@@ -88,7 +88,7 @@ assert(registry.digs[1].apocbrBasementId == 10 and registry.apocbrNextBasementId
 
 local onLadder
 MapObjects = { OnLoadWithSprite = function(sprites, callback, priority)
-    assert(#sprites == 4 and priority == 17)
+    assert(#sprites == 4 and priority == 23)
     local expected = { carpentry_02_84 = true, carpentry_02_85 = true, carpentry_02_86 = true, carpentry_02_87 = true }
     for _, sprite in ipairs(sprites) do
         assert(expected[sprite], sprite)
@@ -155,7 +155,9 @@ local function makeSquare(x, record, floor)
     return {
         getX = function() return x end,
         getY = function() return 0 end,
+        getZ = function() return -1 end,
         getFloor = function() return floor end,
+        hasSlopedSurface = function() return data.sloped end,
         flagForHotSave = function() data.hotSaved = true end,
         getObjects = function() return { isEmpty = function() return false end } end,
         hasModData = function() for _ in pairs(data) do return true end; return false end,
@@ -163,6 +165,14 @@ local function makeSquare(x, record, floor)
     }
 end
 local loaded = {}
+local mapLoading = false
+local chunkMap = {
+    getWorldXMinTiles = function() return 8 end,
+    getWorldXMaxTiles = function() return 24 end,
+    getWorldYMinTiles = function() return 0 end,
+    getWorldYMaxTiles = function() return 8 end,
+    getChunkForGridSquare = function() return not mapLoading end,
+}
 local function chunkFor(square)
     local chunk = {
         getLoadID = function() return square:getX() end,
@@ -183,6 +193,7 @@ getCell = function()
                 if x == 16 then return expansion end
             end
         end,
+        getChunkMap = function() return chunkMap end,
         getChunkForGridSquare = function(_, x) return loaded[x] end,
     }
 end
@@ -200,8 +211,13 @@ assert(#saved == 0 and aparosa_BD_Mirror.hasWaitingAnchors(), "wait for an unloa
 anchor = makeSquare(8, nil, true)
 -- This case isolates recovery from the existing, independent level marker path.
 aparosa_BD_Check.BOTTOM = -1
+mapLoading = true
 fire("LoadChunk", chunkFor(anchor))
-tick(30)
+tick(10)
+assert(#saved == 0 and batches == 0 and expansion:getModData()[key],
+    "single-player recovery must wait before replacing a room referenced by loading chunks")
+mapLoading = false
+tick(40)
 assert(#saved == 1 and saved[1].mirrorVer == 1 and not aparosa_BD_Mirror.hasWaitingAnchors())
 local id = saved[1].apocbrBasementId
 assert(id and batches == 1 and publishes == 1 and retries == 1)
@@ -374,8 +390,23 @@ aparosa_BD_Mirror.sync()
 assert(writes == previouslyWritten, "publishing an unchanged registry does not rewrite a checkpoint")
 
 -- One chunk cleanup job uses the shared lane and honors its budget.
+local cleanupLogs = {}
+local printBeforeCleanup = print
+print = function(message)
+    if message:find("Cleared legacy", 1, true) then
+        cleanupLogs[#cleanupLogs + 1] = message
+    else
+        printBeforeCleanup(message)
+    end
+end
 local legacy = makeSquare(16, copyAt(2, "expanded"))
 legacy:getModData().anotherMod = "keep"
+legacy:getModData().rampMarker = true
+local rampRechecks = 0
+aparosa_BD_Ramp = { MARK = "rampMarker", onLoadSquare = function(square)
+    assert(square == legacy)
+    rampRechecks = rampRechecks + 1
+end }
 fire("LoadChunk", chunkFor(legacy))
 assert(cleanupStep and #Events.OnTick.callbacks == existingWorkers)
 local steps = 0
@@ -384,6 +415,16 @@ while not cleanupStep(nil, function() return true end) do
     assert(steps < 40)
 end
 assert(steps > 1 and not legacy:getModData()[key] and legacy:getModData().anotherMod == "keep")
+assert(rampRechecks == 1, "a saved ramp marker is rechecked once during discovery")
+legacy:getModData().rampMarker = nil
+legacy:getModData().sloped = true
+assert(#cleanupLogs == 1 and cleanupLogs[1]:find(
+    "Cleared legacy aparosa_BD_record square modData mirror at x=16 y=0 z=-1", 1, true))
+fire("LoadChunk", chunkFor(legacy))
+while not cleanupStep() do end
+assert(#cleanupLogs == 1, "a square without a legacy mirror must not log another removal")
+assert(rampRechecks == 2, "a sloped square is rechecked even without a ramp marker")
+aparosa_BD_Ramp = nil
 
 -- An old GlobalModData checkpoint must recover the current record from the sidecar.
 aparosa_BD_Rooms.reapplyAll = function() end
@@ -404,3 +445,59 @@ worldData.digs = {}
 worldData.apocbrCheckpoint = 0
 fire("OnInitGlobalModData")
 assert(worldData.digs[1].apocbrBasementId == durableId)
+
+-- A backfilled record can survive in the registry after its floor chunks were saved.
+local backfilled = copyAt(3, "backfilled")
+worldData = { digs = { backfilled } }
+aparosa_BD_Rooms.rectsOf = function() return { { x = 8, y = 0, w = 9, h = 1 } } end
+aparosa_BD_Expand.tilesOf = function() return { { x = 8, y = 0 }, { x = 16, y = 0 } } end
+local staleRoom, roomRemovals = {}, 0
+aparosa_BD_Rooms.live[backfilled] = staleRoom
+aparosa_BD_Rooms.removeRooms = function(tiles, z, room)
+    assert(#tiles == 2 and z == -1 and room == staleRoom)
+    roomRemovals = roomRemovals + 1
+    return true
+end
+local surfaceChunks, floor = {}, true
+local function surfaceChunk(x)
+    local square = makeSquare(x)
+    local chunk = {
+        getMinLevel = function() return 0 end,
+        getMaxLevel = function() return 0 end,
+        getLoadID = function() return x end,
+        getGridSquare = function(_, lx, ly, z)
+            if lx == 0 and ly == 0 and z == 0 then return square end
+        end,
+    }
+    surfaceChunks[x] = chunk
+    fire("LoadChunk", chunk)
+end
+getCell = function()
+    return {
+        getGridSquare = function(_, x, _, z)
+            if x == 16 and z == -1 and floor then return makeSquare(x, nil, true) end
+        end,
+        getChunkForGridSquare = function(_, x) return surfaceChunks[math.floor(x / 8) * 8] end,
+    }
+end
+local backfillPublishes = 0
+aparosa_BD_Sync.publishRecovered = function() backfillPublishes = backfillPublishes + 1 end
+fire("OnInitGlobalModData", true)
+fire("OnServerStarted")
+local function drainRecovery()
+    for _ = 1, 160 do
+        if cleanupStep() then return end
+    end
+    error("recovery worker did not finish")
+end
+surfaceChunk(8)
+drainRecovery()
+assert(#worldData.digs == 1 and roomRemovals == 0, "an unloaded floor is not evidence of backfill")
+surfaceChunk(16)
+drainRecovery()
+assert(#worldData.digs == 1 and roomRemovals == 0, "a surviving floor preserves the record")
+floor = false
+surfaceChunk(16)
+drainRecovery()
+assert(#worldData.digs == 0 and roomRemovals == 1 and backfillPublishes == 1)
+assert(aparosa_BD_Rooms.live[backfilled] == nil and worldData.apocbrRetiredBasements["dug:8,0,-1:N"])

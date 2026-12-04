@@ -36,11 +36,16 @@ else
     aparosa_BD_Rooms = { log = function() end, saved = function() return {} end }
     aparosa_BD_Check = { BOTTOM = -32 }
     IsoFlagType = {}
+    getCurrentSaveName = function() return "benchmark" end
+    getFileInput, getFileOutput = function() end, function() end
     local dependencies = {
         Edge = true, Lights = true, Layout = true, Rooms = true, Check = true,
         ZExtent = true, Build = true, Expand = true, SwitchMove = true, Sync = true,
     }
     require = function(name)
+        if patched and name:match("^ApocalipseBR_BasementDig/") then
+            return load("shared/" .. name .. ".lua")
+        end
         assert(dependencies[name:match("^aparosa_BasementDig/aparosa_BD_(%w+)$")], name)
     end
     for _, name in ipairs({ "Build", "Ladder", "Mirror" }) do
@@ -58,11 +63,16 @@ end
 local empty = javaList({})
 local level = companion == "apocalipsebr_basementdig_fix" and -1 or 0
 local data, squares = {}, {}
-local chunk = {
+local chunk
+chunk = {
     getMinLevel = function() return level end,
     getMaxLevel = function() return level end,
+    getLoadID = function() return 1 end,
+    getChunkForGridSquare = function() return chunk end,
     getGridSquare = function(_, x, y, z)
-        if z == level then return squares[x * 8 + y + 1] end
+        if z == level or (level < 0 and z == 0 and x == 0 and y == 0) then
+            return squares[x * 8 + y + 1]
+        end
     end,
 }
 getCell = function() return chunk end
@@ -71,6 +81,7 @@ for x = 0, 7 do
         squares[#squares + 1] = {
             getX = function() return x end, getY = function() return y end, getZ = function() return level end,
             getChunk = function() return chunk end, getFloor = function() return nil end,
+            hasSlopedSurface = function() return false end,
             getObjects = function() return empty end, getSpecialObjects = function() return empty end,
             hasModData = function() return next(data) ~= nil end, getModData = function() return data end,
         }
@@ -119,14 +130,15 @@ end
 -- Prime one empty chunk so the Builder measurement includes reuse of the verified cache entry.
 if companion == "apocalipsebr_basementdig_fix" then
     fire("OnServerStarted")
-    for _ = 1, 120 do fire("OnTick") end
+    streamChunk()
+    for _ = 1, 125 do fire("OnTick") end
 end
 streamChunk()
 local expected = {
     ApocalipseBR_LiuDingTiles_fix = { { 64, 0, 0 }, { 0, 0, 0 } },
     ApocalipseBR_TrueSwimming_fix = { { 128, 0, 0 }, { 64, 0, 0 } },
     minidoracatbuilderfix = { { 64, 0, 0 }, { 0, 1, 0 } },
-    apocalipsebr_basementdig_fix = { { 128, 1, 2 }, { 0, 1, 1 } },
+    apocalipsebr_basementdig_fix = { { 0, 2, 2 }, { 0, 1, 2 } },
 }
 local counts = expected[companion][patched and 2 or 1]
 return function(chunks)

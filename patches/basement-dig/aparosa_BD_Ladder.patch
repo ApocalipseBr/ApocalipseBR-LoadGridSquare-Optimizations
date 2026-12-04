@@ -1,19 +1,30 @@
 --- a/media/lua/shared/aparosa_BasementDig/aparosa_BD_Ladder.lua
 +++ b/media/lua/shared/aparosa_BasementDig/aparosa_BD_Ladder.lua
-@@ -1136,7 +1136,7 @@
- -- ■ 本 mod を外して保存した世界を、本 mod を戻して読んだ時（サーバーと単機。todo B31、利用者の決定 2026-10-04「都按照建議」）。
- -- 見える梯子は原版の絵（carpentry_02_84〜87）なので外しても残るが、見えない縄・頂・塞ぐ物は本 mod の絵で、外した間に保存すると
- -- 絵の名の無い物（getSprite が nil）として保存され、戻しても上れなかった（段 9 ②の単機の試し、docs/evidence/remove-midgame-2026-10-04/）。
---- 地下のマスが読まれた時、梯子の絵が在って縄が無く、梯子の所として正しければ（restoreTop。搬運で付け直した時と同じ決まり）、
-+-- 梯子の絵が読まれた後の tick に、縄が無く、梯子の所として正しければ（restoreTop。搬運で付け直した時と同じ決まり）、
- -- 3 つのマスの絵の無い物を外してから置き直す
- local function removeSpriteless(sq)
-     local objs = sq and sq:getObjects()
-@@ -1149,39 +1149,155 @@
+@@ -1149,67 +1149,155 @@
      end
  end
  
--local function onLoadGridsquare(sq)
+--- 読込で直した梯子の記録の配り（ModData.transmit は記録の全部を全客へ送る）は、次の tick に 1 回にまとめる。
+--- 42.22 で初めて読む世界では 42.21 の梯子を替えるたびに配っていた（F51）
+-local publishQueued = false
+-local function publishOnce()
+-    Events.OnTick.Remove(publishOnce)
+-    publishQueued = false
+-    aparosa_BD_Sync.publish()
+-end
+-local function publishLater()
+-    if publishQueued then
+-        return
+-    end
+-    publishQueued = true
+-    Events.OnTick.Add(publishOnce)
+-end
+-
+--- 木の梯子の絵を持つ物が読まれた時だけ呼ばれる（MapObjects.OnLoadWithSprite。F51）。
+--- 前は LoadGridsquare で読まれた全マスに対して Lua を呼んでいた（原版 42.22.2 IsoChunk.java 3867 行）。
+--- 絵の名前の回呼は Java の表引きで、一致した物の時だけ Lua を呼ぶ（MapObjects.java 184〜205 行）。同じマスの読込の中で LoadGridsquare の直前に回る（IsoChunk.java 3861 行）
+-local function onLadderLoaded(obj)
+-    local sq = obj and obj:getSquare()
 -    if isClient() or not sq or sq:getZ() >= 0 then
 -        return
 -    end
@@ -93,7 +104,7 @@
 -        local up = getCell():getGridSquare(sq:getX(), sq:getY(), sq:getZ() + 1)
 -        if aparosa_BD_Ladder.ropeDir(sq) == dir or aparosa_BD_Ladder.topDir(up) == dir then
 -            installParts(up, sq, dir)
--            aparosa_BD_Sync.publish()
+-            publishLater()
 -            log(string.format("ladder converted for the vanilla ladder at %d,%d,%d dir=%s", sq:getX(), sq:getY(), sq:getZ(), dir))
 -        end
 -        return
@@ -125,10 +136,18 @@
      removeSpriteless(top)
      removeSpriteless(blockSquare(sq, dir))
      installParts(top, sq, dir)
--    aparosa_BD_Sync.publish()
+-    publishLater()
 -    log(string.format("ladder repaired after load at %d,%d,%d dir=%s", sq:getX(), sq:getY(), sq:getZ(), dir))
 -end
--Events.LoadGridsquare.Add(onLoadGridsquare)
+-do
+-    -- 優先度は原版（MOCampfire.lua 等は 5）と重ならない値。同じ絵に同じ優先度で登録すると前の関数が置き換わる（MapObjects.java 148〜152 行）
+-    local names = {}
+-    for _, d in pairs(aparosa_BD_Ladder.DIRS) do
+-        table.insert(names, d.ladder)
+-    end
+-    -- MapObjects は客でもサーバーでも Lua へ出ている（原版 LuaManager.java 2365 行）
+-    MapObjects.OnLoadWithSprite(names, onLadderLoaded, 23)
+-end
 +    log(string.format("ladder repaired after load at %d,%d,%d dir=%s", x, y, z, dir))
 +    return true
 +end
@@ -176,7 +195,7 @@
 +    for sprite in pairs(LADDER_DIR_OF) do
 +        table.insert(sprites, sprite)
 +    end
-+    MapObjects.OnLoadWithSprite(sprites, onLadderSpriteLoaded, 17)
++    MapObjects.OnLoadWithSprite(sprites, onLadderSpriteLoaded, 23)
 +    ApocalipseBR_BasementLadderHookReady = true
 +end)
  

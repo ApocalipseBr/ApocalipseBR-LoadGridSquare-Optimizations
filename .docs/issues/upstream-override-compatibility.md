@@ -2,6 +2,14 @@
 
 **Status:** Recheck on upstream updates.
 
+## Build 42.23 placement event rename
+
+**Status** Fixed in the companion overrides. During a multiplayer Lua reset, BasementDig 1.6.15 attempted to evaluate Events.OnDoTileBuilding2.Add on Build 42.23.0-RC2. Its second registration used the removed joypad name. Builder 1.9.0 used both removed events in its client roof preview. Both companions now use the renamed events with earlier names as fallbacks. [December 4 validation](../reports/2026-12-04-workshop-refresh-and-placement-events.md)
+
+## Builder debug compiler limit
+
+**Status** Fixed in the Place.lua override for Build Anything 42.22.2-1.9.0. Build 42.23.0-RC2 failed to load the companion's Place.lua during the multiplayer Lua reset with Index 200 out of bounds in LexState.new_localvar. Kahlua's debug compiler records each declared local in a fixed 200-entry array per function. The upstream input and old override compiled in normal mode, and only the old override failed in debug mode. The orphan repair implementation now has a separate function scope. The original UTF-8 source context still matches the Workshop file. [Compiler validation](../reports/2026-12-04-workshop-refresh-and-placement-events.md#builder-debug-mode-follow-up)
+
 ## Builder 1.7.1 and True Swimming 1.11
 
 On December 1, 2026, anonymous SteamCMD downloads of Workshop items `3830045886` and `3802372726` matched the installed copies. Builder `42.22.2-1.7.1` broke exact matching against the prior `Place.lua` patch. The rebase preserves the author's ownership and container-upgrade checks, roof restoration, collision migration, and missing-tile repair. True Swimming `1.11` matched its reviewed hash and applied unchanged. The generated file retains dock walking, shallow-water handling, and pontoon cleanup on save. [Reviewed source hashes](../../tests/workshop-baselines.json) · [Builder callback and cache behavior](../features/minidoracatbuilder-migration-cache.md)

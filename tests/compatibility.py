@@ -21,8 +21,8 @@ GENERATED = {
 }
 GENERATED_TESTS = {
     SWIMMING: ("true_swimming_spec.lua", "true_swimming_dock.lua"),
-    "minidoracatbuilderfix": ("builder_spec.lua",),
-    "apocalipsebr_basementdig_fix": ("basement_spec.lua", "expansion_spec.lua", "room_commit_spec.lua"),
+    "minidoracatbuilderfix": ("builder_spec.lua", "roof_show_spec.lua"),
+    "apocalipsebr_basementdig_fix": ("basement_spec.lua", "expansion_spec.lua", "room_commit_spec.lua", "place_guard_spec.lua"),
 }
 
 

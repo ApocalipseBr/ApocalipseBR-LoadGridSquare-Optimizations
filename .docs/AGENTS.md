@@ -18,6 +18,8 @@ Use lowercase kebab-case filenames and relative Markdown links. Keep this index 
 
 ## Reports
 
+- [2026-12-04 Workshop refresh and placement events](reports/2026-12-04-workshop-refresh-and-placement-events.md) records the four current Workshop inputs, the Build 42.23 crash, and staged validation.
+
 - [2026-11-22 dedicated-server square-load snapshot](reports/2026-11-22-dedicated-server-square-load.md) records the baseline and measurement limits.
 
 - [2026-11-22 MinidoracatBuilder migration cache validation](reports/2026-11-22-minidoracatbuilder-migration-cache.md) records the Kahlua checks and staged package build.

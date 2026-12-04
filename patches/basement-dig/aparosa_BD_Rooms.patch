@@ -21,7 +21,7 @@
      aparosa_BD_Rooms.noRefill(points)
      aparosa_BD_RoomSquares.fill(tiles, aparosa_BD_Rooms.isOwnRoomName)
  end
-@@ -160,7 +163,7 @@
+@@ -166,7 +169,7 @@
  -- metaID は並びの最初の長方形の北西の角から決まり、後の長方形は「より北で、かつ東でない」時だけ置き換える
  -- （BuildingDef.calculateMetaID）。そのため元の 4x2 を必ず最初に置く。北西へ広げた時だけ metaID が変わり、
  -- 古い建物は次の読み込みまで残る（読み込み時は ModData から 1 つにまとめて登録し直すので消える）
@@ -30,7 +30,7 @@
      -- ゲームの更新で内蔵機能が無くなった時に、読みにくいエラーではなく記録を残す（aparosa_BD_Compat も参照）
      if not BuildingRoomsEditor or not BuildingRoomsEditor.getInstance then
          log("BuildingRoomsEditor is missing; the game update may have changed it")
-@@ -194,7 +197,7 @@
+@@ -200,7 +203,7 @@
          log("editor invalid: " .. tostring(editor:getInvalidString()))
          return false
      end
@@ -39,7 +39,7 @@
      if isServer() then
          aparosa_BD_Rooms.refreshServerSquares(rects, z)
      end
-@@ -584,7 +587,8 @@
+@@ -590,7 +593,8 @@
          end
      end
      if grewMain then

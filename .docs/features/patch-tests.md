@@ -42,9 +42,21 @@ PZ Studio stages the output using the same build configuration as the other comp
 | `true_swimming_spec.lua` | One sprite handler removes an orphan pontoon and leaves other objects alone. The shallow-water and save hooks still register. |
 | `true_swimming_dock.lua` | Wooden docks stay dry and the invisible pontoon leaves water swimmable. The real square-load callback opens shallow water once and skips deep water. The save hook removes active pontoons, leaves unloaded chunks alone and allows the square to reopen later. |
 | `builder_spec.lua` | Chunk loads queue one worker, defer material transfer until the ledger is ready, and preserve region rechecks on cache hits. A refund lookup can transfer pending materials before the migration worker runs, with one ledger write across both paths. Stale ledger entries and vanilla floors return no refund. The last sliding-door frame stays in place. |
-| `basement_spec.lua` | Ladder discovery is authoritative, duplicate stale candidates are discarded and recovery waits for a late anchor. A newer recovery copy supersedes an older record. Distance and owner limits prevent adoption from mutating or publishing records. A successful merge still publishes the full record set and mirrors only the surviving record. |
+| `roof_show_spec.lua` | Roof restoration registers on keyboard and joypad in old and new event tables. |
+| `place_guard_spec.lua` | Both input events retain the placement guard. Missing events are safe, and each input registers once. |
+| `basement_spec.lua` | Ladder discovery is authoritative, duplicate stale candidates are discarded and recovery waits for a late anchor. A newer recovery copy supersedes an older record. Room recovery waits for loading chunks, slopes and old ramp markers queue rechecks, and backfill recovery requires a complete floorless footprint. Distance and owner limits prevent adoption from mutating or publishing records. A successful merge still publishes the full record set and mirrors only the surviving record. |
 
 The offline Python tests also exercise exact patch matching, mixed line endings, preservation of unrelated source, dependency metadata and staged Workshop ID retention. A synthetic Workshop source verifies that generation rejects both changed patch context and syntax errors after a matching diff is applied.
+
+## Compile the staged bundle with Kahlua
+
+The portable tests use Lua 5.1. For Lua loader regressions, run the package through the target game's Kahlua compiler in both modes. From the game installation directory, use a JDK that can load the game's JAR.
+
+```powershell
+java -cp "projectzomboid.jar" "<repo>/tests/CompileWorkshopLua.java" "<package>/Contents/mods"
+```
+
+The fixture compiles the files without executing them. Debug mode checks Kahlua's local-variable instrumentation, which can exceed a compiler limit even if the normal-mode source passes.
 
 ## Before-and-after streaming benchmark
 
@@ -59,7 +71,7 @@ npm run build -- --workshop-root <cache> --output <staging> --benchmark-output <
 | LiuDing Tiles | 64 / 0 / 0 | 0 / 0 / 0 | 64 |
 | True Swimming | 128 / 0 / 0 | 64 / 0 / 0 | 64 |
 | Build Anything | 64 / 0 / 0 | 0 / 1 / 0 | 63 |
-| Basement Building | 128 / 1 / 2 | 0 / 1 / 1 | 129 |
+| Basement Building | 0 / 2 / 2 | 0 / 1 / 2 | 1 |
 
 The fixture asserts each event count before package promotion. It counts only the callbacks registered by the Lua files under test. A mismatch on either side fails the build and calls for reviewing the changed hook or test expectation. The workflow writes the Markdown comparison to the Actions job summary and uploads `mocked-lua-benchmark.json` with the upstream version labels, callback counts, raw timing samples in nanoseconds and derived medians.
 

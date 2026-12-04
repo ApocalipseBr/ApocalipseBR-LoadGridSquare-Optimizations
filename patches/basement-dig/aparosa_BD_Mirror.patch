@@ -1,6 +1,6 @@
 --- a/media/lua/shared/aparosa_BasementDig/aparosa_BD_Mirror.lua
 +++ b/media/lua/shared/aparosa_BasementDig/aparosa_BD_Mirror.lua
-@@ -1,244 +1,383 @@
+@@ -1,534 +1,504 @@
 ---[[
 -aparosa_BD_Mirror — 地下室の記録の写しを地下室のマスの modData にも置き、記録が消えた・古い時にそこから戻す（todo B33、2026-10-04）
 -
@@ -14,10 +14,12 @@
 -■ 作り
 -  - 写す: aparosa_BD_Sync.publish（記録を変えた後に必ず呼ばれる）から sync を呼ぶ。中身が変わった記録だけ（前に写した時の
 -    形の文字列と比べる。記録が 667 件の世界があったので全部は写さない）、版（record.mirrorVer = その時のミリ秒）を付け、
--    錨と記録の全てのマス（aparosa_BD_Expand.tilesOf）の modData へ写しを置く。chunk ごとに保存の時が違うので、どのマスの
--    chunk が保存されていても、そこまでの写しが残る（初めは錨だけに置き、錨の chunk が拡張より先に保存されて、戻した記録に
--    拡張したマスが無かった）。マスの modData は chunk と一緒に保存され、空でない時だけ書かれる（IsoGridSquare.java 2955・9679 行）。
--  - 戻す: 地下のマスが読まれた時（LoadGridsquare、サーバーと単機）に写しを集め、OnTick で 120 tick 後に（読込の時の
+-    記録が跨ぐ chunk ごとに 1 マス（代表マス、writeChunkCopies）の modData へ写しを置く。chunk ごとに保存の時が違うので、
+-    どの chunk が保存されていても、その chunk の写しは残る（初めは錨だけに置き、錨の chunk が拡張より先に保存されて、戻した
+-    記録に拡張したマスが無かった）。F51 まではマスごとに 1 件 置いていたが、大型の地下室で同じ記録が千件単位に膨れたので
+-    chunk ごとに 1 件 へ減らした（復元は chunk 単位で走査するので足りる）。マスの modData は chunk と一緒に保存され、
+-    空でない時だけ書かれる（IsoGridSquare.java 2955・9679 行）。
+-  - 戻す: 地下の階を持つ chunk が読まれた時（LoadChunk、サーバーと単機）に写しを集め、OnTick で 120 tick 後に（読込の時の
 -    登録し直し aparosa_BD_Rooms.reapplyAll の後）同じ地下室（錨と向きが同じ）の写しのうち版の一番新しい物を取る。
 -    戻すまでは写さない（sync は ready まで何もしない）。戻した後に今の記録を写しの元にし（baseline。版は変えず、写しの無い
 -    マスへだけ置く）、その後は chunk が読まれる度に 30 tick ごとに戻す物を見る。
@@ -25,6 +27,7 @@
 -      無い → 写しを記録へ足して部屋を登録する
 -      同じ地下室で版が古い → 写しの中身で置き換えて登録し直す（拡張の後に落ちた時）
 -      ほかの地下室（まとめられた等） → 戻さない
+-    記録の周りの chunk が読込の途中なら、登録し直さずに次の 30 tick まで待つ（chunksLoading。原版の時間窓で落ちた。F51）
 -]]
 -
 +-- The global registry is checkpointed once per change. Legacy square records
@@ -85,7 +88,8 @@
 -
 --- 記録の錨のマスの位置と、同じ地下室かを見る鍵
 +local data, ready, durable, retired, last
-+local index, ids, waiting, pending, waitingCount
++local index, ids, recordsByChunk, footprints, checkpointFootprints
++local waiting, pending, waitingCount
 +local queue, first, tail, queued, generation, workerActive
 +local fallbackTick, step, startWorker
 +local remainingDelay, reportedFailure, registrationFailed
@@ -153,19 +157,85 @@
 --- 2026-10-04、拡張の後に落とした試しで拡張したマスが戻らなかった。読込の時の梯子の直しも publish を呼ぶ）
 -local ready = false
 -
---- 記録の写しを錨と全てのマスへ置く。keepVer なら版を変えず、マスの写しが同じか新しければ置かない（読込の後の 1 回目）
--local function writeCopies(cell, record, keepVer)
+--- 埋め戻した地下室の写しは消えている（物の無い地下のマスは保存されない。shouldSave）ので、写しを待たずに見る。
+--- 記録のマスが在る chunk の一覧を持ち、そのどれかが読まれたら次の 30 tick で dropIfFilled を呼ぶ（v1.6.15 の E3）。
+--- 錨の chunk だけを見ていた時は、錨の chunk が先に読まれ残りが後から読まれると（遠くから近づいた時）、
+--- 錨の時は読込が足りずに見送り、残りが揃った時には誰も見直さず、記録が残った（windows の g3b-sp-v1615d）。
+--- recordChunks が nil の間（読込の直後、一覧を作る前）は、読まれた chunk を全部覚えておき、後で一覧と照らす
+-local recordChunks = nil
+-local staleQueue = {}
+--- 表が空か（PZ の Lua = Kahlua には next が無い。tools/check-lua-kahlua-globals.py）
+-local function isEmpty(t)
+-    for _ in pairs(t) do
+-        return false
+-    end
+-    return true
+-end
+-local function chunkKey(x, y)
+-    return math.floor(x / 8) .. ":" .. math.floor(y / 8)
+-end
+--- 記録ごとの chunk の集合も作る（checkStaleQueue が「この記録の chunk が読まれたか」を引く）
+-local chunksOfRecord = {}
+-local function buildRecordChunks()
+-    recordChunks, chunksOfRecord = {}, {}
+-    for _, r in ipairs(aparosa_BD_Rooms.saved()) do
+-        local ax, ay = anchorOf(r)
+-        if ax then
+-            local keys = {}
+-            keys[chunkKey(ax, ay)] = true
+-            for _, t in ipairs(aparosa_BD_Expand.tilesOf(r)) do
+-                keys[chunkKey(t.x, t.y)] = true
+-            end
+-            for k in pairs(keys) do
+-                recordChunks[k] = true
+-            end
+-            chunksOfRecord[r] = keys
+-        end
+-    end
+-end
+--- 読まれた chunk を見る（onLoadChunk から。地下の無い chunk も通るので、記録が 1 つも無ければ何もしない）
+-local function noteChunkForStale(chunk)
+-    if recordChunks and isEmpty(recordChunks) then
+-        return
+-    end
+-    local s0 = chunk:getGridSquare(0, 0, 0)
+-    if not s0 then
+-        return
+-    end
+-    local key = chunkKey(s0:getX(), s0:getY())
+-    if not recordChunks or recordChunks[key] then
+-        staleQueue[key] = true
+-    end
+-end
+-
+--- 記録の写しを、記録が跨ぐ chunk ごとに 1 マス（代表マス）だけへ置く（F51）。
+--- 前はマスごとに置いていた（1 マス = 記録 1 份）ので、大型の地下室で同じ記録が千件単位に膨れ、
+--- chunk の保存・メモリ・読込時のデコードを食っていた。復元（onLoadChunk）は chunk を読んだ時に
+--- その chunk の地下マスを走査するので、chunk ごとに 1 マス 写しが在れば足りる。「各 chunk の保存の時が
+--- 違っても、保存された chunk までの写しは残る」という元の狙いも、chunk ごとに 1 件あるので保たれる。
+--- keepVer なら版を変えず、その chunk の代表マスの写しが同じか新しければ置かない（読込の後の 1 回目）。
+-local function writeChunkCopies(cell, record, keepVer)
 -    local c = copy(record)
--    local squares = {}
+-    -- 記録が跨ぐ chunk ごとに代表マスを 1 つ選ぶ。錨がその chunk に在れば錨、無ければ y の一番小さい列の
+-    -- x の一番小さいマス。onLoadChunk の片付けと同じ選び方にする（v1.6.15。前は「最初に読まれているマス」で、
+-    -- 片付けが残したマスと違うマスへまた置き、錨の chunk の写しが毎回 2 件になった）
+-    local reps = {}
+-    local function consider(x, y, isAnchor)
+-        local ck = math.floor(x / 8) .. ":" .. math.floor(y / 8)
+-        local r = reps[ck]
+-        if not r or (not r.anchor and (isAnchor or y < r.y or (y == r.y and x < r.x))) then
+-            reps[ck] = { x = x, y = y, anchor = isAnchor }
+-        end
+-    end
 -    local ax, ay = anchorOf(record)
 -    if ax then
--        table.insert(squares, { x = ax, y = ay })
+-        consider(ax, ay, true)
 -    end
 -    for _, t in ipairs(aparosa_BD_Expand.tilesOf(record)) do
--        table.insert(squares, t)
+-        consider(t.x, t.y, false)
 -    end
--    for _, t in ipairs(squares) do
--        local sq = cell:getGridSquare(t.x, t.y, record.z)
+-    for _, r in pairs(reps) do
+-        local sq = cell:getGridSquare(r.x, r.y, record.z)
 -        if sq then
 -            local old = keepVer and sq:hasModData() and sq:getModData()[KEY]
 -            if not (type(old) == "table" and (old.mirrorVer or 0) >= (record.mirrorVer or 0)) then
@@ -175,20 +245,179 @@
 -    end
 -end
 -
---- 中身が変わった記録の写しを、錨と全てのマスへ置く（サーバーと単機）
+--- 中身が変わった記録の写しを、跨ぐ chunk ごとに 1 マスへ置く（サーバーと単機）
 -function aparosa_BD_Mirror.sync()
 -    if isClient() or not ready then
+-        return
+-    end
 +    if type(x) == "number" and type(y) == "number" and type(z) == "number" then
 +        return string.format("%s:%d,%d,%d:%s", tostring(record.kind), x, y, z, tostring(record.orient))
 +    end
 +end
 +
-+local function reindex()
-+    index, ids = {}, {}
++local function recordChunks(record)
++    local chunks = {}
++    local function add(x, y)
++        local key = aparosa_BD_Build.chunkKey(x, y)
++        chunks[key] = chunks[key] or { x = math.floor(x / 8) * 8, y = math.floor(y / 8) * 8 }
++    end
++    local x, y = anchorOf(record)
++    add(x, y)
++    for _, rect in ipairs(aparosa_BD_Rooms.rectsOf(record)) do
++        for cx = math.floor(rect.x / 8), math.floor((rect.x + rect.w - 1) / 8) do
++            for cy = math.floor(rect.y / 8), math.floor((rect.y + rect.h - 1) / 8) do
++                add(cx * 8, cy * 8)
++            end
++        end
++    end
++    return chunks
++end
++
++-- In single player, queued chunks can still hold room references from before an editor commit.
++function Mirror.chunksLoading(records)
++    if isServer() then return false end
+     local cell = getCell()
+-    if not cell then
+-        return
+-    end
+-    local now = getTimestampMs()
+-    for _, record in ipairs(aparosa_BD_Rooms.saved()) do
+-        local s = shape(record)
+-        if mirrored[record] ~= s then
+-            record.mirrorVer = now
+-            writeChunkCopies(cell, record, false)
+-            mirrored[record] = s
+-        end
+-    end
+-    -- 記録が増えた・消えた・動いた時に記録の chunk の一覧も合わせる（E3 の見直しの入口）
+-    buildRecordChunks()
+-end
+-
+--- 読込の後の 1 回目: 今の記録を「写した形」として覚え、chunk の代表マスへ置く（版は変えない。写しの無い前の世界は版を付ける）
+-local function baseline()
+-    local cell = getCell()
+-    if not cell then
+-        return
+-    end
+-    local now = getTimestampMs()
+-    for _, record in ipairs(aparosa_BD_Rooms.saved()) do
+-        if not record.mirrorVer then
+-            record.mirrorVer = now
+-        end
+-        writeChunkCopies(cell, record, true)
+-        mirrored[record] = shape(record)
+-    end
+-end
+-
+--- ■ 戻す
+-local pending = {}
+-local started = -1
+--- 前の版（1.6.13 まで）の世界はマスごとに写しを持つ。chunk を読んだ時に、同じ地下室の写しを chunk の中で
+--- 版の一番新しい 1 件だけ残して外す（v1.6.15 の M1。docs/mirror-chunk-copy-plan-zh-tw.md「舊存檔的遷移」）。
+--- 外した写しも pending には入れてあるので、その回の復元は前と同じ写しを見る。残す 1 件は同じ chunk に在るので、
+--- 途中で落ちて chunk のどちらの状態が保存されても、その chunk には一番新しい写しが残る
+-local migrated = 0
+-
+--- chunk が読まれた時に地下の階だけを見る（F51）。前は LoadGridsquare で読まれた全マスに対して Lua を呼んでいた。
+--- 地下の無い chunk は getMinLevel が 0 なので輪は 1 回も回らない（aparosa_BD_Lights.lua の onLoadChunk と同じ回し方）
+-local function onLoadChunk(chunk)
+-    if isClient() or not chunk then
+-        return
+-    end
+-    noteChunkForStale(chunk)
+-    -- 写しの id → { md = 残す写しのマスの modData, ver = その版 }（chunk の中だけ。写しの在る chunk でだけ作る）
+-    local kept
+-    for z = chunk:getMinLevel(), -1 do
+-        for ly = 0, 7 do
+-            for lx = 0, 7 do
+-                local sq = chunk:getGridSquare(lx, ly, z)
+-                -- 坂の頂の辺の土の壁を見直す（aparosa_BD_Ramp。同じ輪で見て、chunk の読込の輪を増やさない）。
+-                -- マスごとに足すのは hasSlopedSurface の 1 回だけ（2026-12-03、物を数える形では 1 chunk 約 55 マイクロ秒増えた）。
+-                -- マスの値は LoadChunk の前に計算済み（単機と客 IsoChunk.java 2425 行、サーバー ServerMap.java 908〜958 行）
+-                if sq and sq:hasSlopedSurface() and aparosa_BD_Ramp then
+-                    aparosa_BD_Ramp.onLoadSquare(sq)
+-                end
+-                if sq and sq:hasModData() then
+-                    local md = sq:getModData()
+-                    -- 開けた後に坂が事件なしで消えたマス（坂の印だけ残る）
+-                    if aparosa_BD_Ramp and md[aparosa_BD_Ramp.MARK] then
+-                        aparosa_BD_Ramp.onLoadSquare(sq)
+-                    end
+-                    local rec = md[KEY]
+-                    if type(rec) == "table" then
+-                        table.insert(pending, rec)
+-                        local id = identity(rec)
+-                        if id then
+-                            kept = kept or {}
+-                            local k = kept[id]
+-                            local ver = rec.mirrorVer or 0
+-                            -- 版が同じなら writeChunkCopies の代表マスを残す: 錨のマスか、無ければ最初に見たマス
+-                            -- （この輪は y の小さい列から x の小さい順に見るので、writeChunkCopies の選び方と同じ）
+-                            local ax, ay = anchorOf(rec)
+-                            local atAnchor = ax == sq:getX() and ay == sq:getY()
+-                            if not k then
+-                                kept[id] = { md = md, ver = ver }
+-                            elseif ver > k.ver or (ver == k.ver and atAnchor) then
+-                                k.md[KEY] = nil
+-                                kept[id] = { md = md, ver = ver }
+-                                migrated = migrated + 1
+-                            else
+-                                md[KEY] = nil
+-                                migrated = migrated + 1
+-                            end
+-                        end
++    local map = cell and cell:getChunkMap(0)
++    if not map then return false end
++    local xMin, xMax = map:getWorldXMinTiles(), map:getWorldXMaxTiles()
++    local yMin, yMax = map:getWorldYMinTiles(), map:getWorldYMaxTiles()
++    local seen = {}
++    for _, record in ipairs(records) do
++        for _, chunk in pairs(recordChunks(record)) do
++            for x = chunk.x - 8, chunk.x + 8, 8 do
++                for y = chunk.y - 8, chunk.y + 8, 8 do
++                    if x >= xMin and x < xMax and y >= yMin and y < yMax then
++                        local key = aparosa_BD_Build.chunkKey(x, y)
++                        if not seen[key] and not map:getChunkForGridSquare(x, y) then return true end
++                        seen[key] = true
+                     end
+                 end
+             end
+         end
+     end
+-end
+-
+--- 記録が跨ぐ chunk（とその周り 1 つ）のうち、読込の途中の物があるか（F51、2026-12-03）。
+--- 原版は chunk を背景の執行緒で読み、その時にマスへ部屋を覚えさせ（IsoChunk.java 3622〜3625 行）、
+--- 主執行緒が順番に仕上げる（IsoChunkMap.java 194〜224 行の loadGridSquare の列）。applyChanges は古い部屋を消して
+--- 部屋を付け直すが、付け直すのは chunkMap に入った chunk だけ（BuildingRoomsEditor.java 414〜437 行）。列で待つ chunk の
+--- マスは消えた部屋を持ったまま残り、仕上げる時に IsoLightSwitch.chunkLoaded が def の無い部屋を読んで NullPointerException
+--- で落ちる（IsoRoom.java 534 行。異常終了の後の復元で 7 回中 3 回落ちた。1.6.13 にも同じ時間窓がある）。
+--- chunkMap の範囲内なのに chunk がまだ無い所を「読込の途中」と見る（範囲外の chunk は、後で読む時に新しい部屋を引く）。
+--- 専用サーバーは chunkMap で読まないので見ない（MP で同じ窓があるかは未確認）。試しが差し替えられるよう表に置く
+-function aparosa_BD_Mirror.chunksLoading(records)
+-    if isServer() then
++    return false
++end
++
++local function reindex(unchanged)
++    index, ids, recordsByChunk, footprints = {}, {}, {}, {}
 +    for _, record in ipairs(data.digs) do
-+        local key = identity(record)
-+        if key then index[key] = record end
-+        ids[record[ID]] = record
++        local id, key = record[ID], identity(record)
++        if key then
++            index[key] = record
++            local cached = unchanged and unchanged[id] and checkpointFootprints[id]
++            local chunks = cached or recordChunks(record)
++            footprints[id] = chunks
++            for chunkKey in pairs(chunks) do
++                local records = recordsByChunk[chunkKey]
++                if not records then
++                    records = {}
++                    recordsByChunk[chunkKey] = records
++                end
++                records[#records + 1] = record
++            end
++        end
++        ids[id] = record
 +    end
 +end
 +
@@ -200,10 +429,10 @@
 +            log("[ApocBR] basement checkpoint failed; legacy square records are retained")
 +            reportedFailure = true
 +        end
-+        return false
-+    end
+         return false
+     end
 +    reportedFailure = false
-+    last, retired = saved.records, saved.retired
++    last, retired, checkpointFootprints = saved.records, saved.retired, footprints
 +    durable = {}
 +    for _, record in ipairs(data.digs) do
 +        durable[record[ID]] = record.mirrorVer or 0
@@ -233,21 +462,23 @@
 +function Mirror.sync(changedRecord)
 +    if isClient() or not ready then return end
 +    Identity.assign(data)
-+    local previous = {}
++    local previous, unchanged = {}, {}
 +    for _, record in ipairs(last or {}) do previous[record[ID]] = record end
 +    for _, record in ipairs(data.digs) do
-+        if (not changedRecord or changedRecord == record) and not sameContents(record, previous[record[ID]]) then
++        local id = record[ID]
++        if sameContents(record, previous[id]) then
++            unchanged[id] = true
++        elseif not changedRecord or changedRecord == record then
 +            record.mirrorVer = math.max(getTimestampMs(), (record.mirrorVer or 0) + 1)
 +        end
 +    end
-+    reindex()
++    reindex(unchanged)
 +    for id, record in pairs(previous) do
 +        local key = identity(record)
 +        if key and not ids[id] then
 +            data.apocbrRetiredBasements[key] = true
 +        end
 +    end
-+    -- Compare the full list so merge/removal changes are checkpointed as well.
 +    if not sameContents(data.digs, last) then persist() end
 +end
 +
@@ -257,12 +488,14 @@
 +end
 +
 +local function recover(source)
-+    if not hasEntries(pending) then return end
-+    local cell = getCell()
-+    if not cell then return end
++    if not hasEntries(pending) then return true end
+     local cell = getCell()
+-    local cm = cell and cell:getChunkMap(0)
+-    if not cm then
++    if not cell then return false end
 +    local candidates = pending
 +    pending = {}
-+    local changed, dirty = {}, false
++    local changed, dirty, deferred = {}, false, false
 +    for key, legacy in pairs(candidates) do
 +        local x, y, z = anchorOf(legacy)
 +        if not cell:getChunkForGridSquare(x, y, z) then
@@ -288,15 +521,22 @@
 +            if square and square:getFloor() then
 +                local live = index[key]
 +                local occupant = aparosa_BD_Expand.findRecordAt(x, y, z)
-+                if not live and not occupant then
++                local adding = not live and not occupant
++                local updating = live and (not occupant or occupant == live)
++                    and (legacy.mirrorVer or 0) > (live.mirrorVer or 0)
++                local sameLayout = updating and sameLegacyContents(live, legacy)
++                if (adding or (updating and not sameLayout))
++                    and Mirror.chunksLoading(live and { legacy, live } or { legacy }) then
++                    remember(key, legacy)
++                    deferred = true
++                elseif adding then
 +                    live = copy(legacy)
 +                    live[ID] = nil
 +                    table.insert(data.digs, live)
 +                    table.insert(changed, live)
 +                    dirty = true
-+                elseif live and (not occupant or occupant == live)
-+                    and (legacy.mirrorVer or 0) > (live.mirrorVer or 0) then
-+                    if sameLegacyContents(live, legacy) then
++                elseif updating then
++                    if sameLayout then
 +                        live.mirrorVer = legacy.mirrorVer
 +                    else
 +                        local id = live[ID]
@@ -310,7 +550,8 @@
 +            end
 +        end
 +    end
-+    if not dirty then return end
++    if deferred then remainingDelay = 30 end
++    if not dirty then return not deferred end
 +    Identity.assign(data)
 +    reindex()
 +    local registered = #changed == 0 and 0
@@ -326,11 +567,69 @@
 +    end
 +    -- The recovery version must survive publication unchanged.
 +    if aparosa_BD_Sync and aparosa_BD_Sync.publishRecovered then aparosa_BD_Sync.publishRecovered() end
++    return not deferred
++end
++
++-- After a crash, a backfilled basement can remain in the registry even when
++-- every floor has already been removed from the saved chunks.
++local function removeIfBackfilled(cell, record, x, y, z)
++    if not cell:getChunkForGridSquare(x, y, z) then return false end
++    local anchor = cell:getGridSquare(x, y, z)
++    if anchor and anchor:getFloor() then return false end
++    for _, chunk in pairs(footprints[record[ID]]) do
++        if not cell:getChunkForGridSquare(chunk.x, chunk.y, z) then return false end
++    end
++    local tiles = aparosa_BD_Expand.tilesOf(record)
++    if #tiles == 0 then return false end
++    for _, tile in ipairs(tiles) do
++        local square = cell:getGridSquare(tile.x, tile.y, z)
++        if square and square:getFloor() then return false end
++    end
++    if Mirror.chunksLoading({ record }) then return nil end
++    local live = aparosa_BD_Rooms.live[record]
++    if live and not aparosa_BD_Rooms.removeRooms(tiles, z, live) then return false end
++    aparosa_BD_Rooms.live[record] = nil
++    log(string.format("stale record dropped (all %d tiles have no floor) %s", #tiles, identity(record)))
++    return true
++end
++
++local function checkBackfilled(cell, key)
++    local records = recordsByChunk[key]
++    if not records then return true end
++    local removed, deferred = {}, false
++    for _, record in ipairs(records) do
++        local x, y, z = anchorOf(record)
++        local result = removeIfBackfilled(cell, record, x, y, z)
++        if result then removed[record] = true end
++        if result == nil then deferred = true end
++    end
++    if hasEntries(removed) then
++        for i = #data.digs, 1, -1 do
++            if removed[data.digs[i]] then table.remove(data.digs, i) end
++        end
++        Mirror.sync()
++        if aparosa_BD_Sync and aparosa_BD_Sync.publishRecovered then aparosa_BD_Sync.publishRecovered() end
++    end
++    if deferred then remainingDelay = 30 end
++    return not deferred
++end
++
++local function clearLegacyMirror(square, md, id, revision)
++    md[ID], md[REVISION], md[LEGACY] = id, revision, nil
++    square:flagForHotSave()
++    -- Use the server log without reopening the mod's separate log for every square.
++    print(string.format("[BasementDig] Cleared legacy %s square modData mirror at x=%d y=%d z=%d",
++        LEGACY, square:getX(), square:getY(), square:getZ()))
 +end
 +
 +local function inspect(square, discovery)
-+    if not square or not square:hasModData() then return end
-+    local md = square:getModData()
++    if not square then return end
++    local md = square:hasModData() and square:getModData()
++    local ramp = aparosa_BD_Ramp
++    if discovery and ramp and (square:hasSlopedSurface() or (md and md[ramp.MARK])) then
++        ramp.onLoadSquare(square)
++    end
++    if not md then return end
 +    local legacy = md[LEGACY]
 +    if type(legacy) ~= "table" then
 +        if not discovery and md[ID] then
@@ -341,16 +640,15 @@
 +                square:flagForHotSave()
 +            end
 +        end
-         return
-     end
++        return
++    end
 +    local key = identity(legacy)
 +    if not key then return end
 +    local record = index[key]
 +    local version = legacy.mirrorVer or 0
 +    if not record and data.apocbrRetiredBasements[key] then
 +        if not discovery and retired[key] then
-+            md[ID], md[REVISION], md[LEGACY] = nil, nil, nil
-+            square:flagForHotSave()
++            clearLegacyMirror(square, md)
 +        end
 +        return
 +    end
@@ -364,8 +662,7 @@
 +    if not savedVersion or savedVersion < version or savedVersion ~= (record.mirrorVer or 0) then return end
 +    -- Old unversioned copies may have differing contents. Preserve ambiguous data.
 +    if version == 0 and not sameLegacyContents(record, legacy) then return end
-+    md[ID], md[REVISION], md[LEGACY] = id, savedVersion, nil
-+    square:flagForHotSave()
++    clearLegacyMirror(square, md, id, savedVersion)
 +end
 +
 +local function finishJob(job)
@@ -378,15 +675,32 @@
 +    if not ready then return false end
 +    if remainingDelay > 0 then
 +        remainingDelay = remainingDelay - 1
-+        return false
-+    end
+         return false
+     end
+-    local x0, x1 = cm:getWorldXMinTiles(), cm:getWorldXMaxTiles()
+-    local y0, y1 = cm:getWorldYMinTiles(), cm:getWorldYMaxTiles()
+-    local seen = {}
+-    for _, record in ipairs(records) do
+-        local points = aparosa_BD_Expand.tilesOf(record)
+-        local ax, ay = anchorOf(record)
+-        if ax then
+-            table.insert(points, { x = ax, y = ay })
+-        end
+-        for _, t in ipairs(points) do
+-            local cx, cy = math.floor(t.x / 8), math.floor(t.y / 8)
+-            for dx = -1, 1 do
+-                for dy = -1, 1 do
+-                    local key = (cx + dx) .. ":" .. (cy + dy)
+-                    if not seen[key] then
+-                        seen[key] = true
+-                        local wx, wy = (cx + dx) * 8, (cy + dy) * 8
+-                        if wx >= x0 and wx < x1 and wy >= y0 and wy < y1 and not cm:getChunkForGridSquare(wx, wy) then
+-                            return true
+-                        end
+-                    end
 +    local job = queue[first]
-+    if not job then
-+        recover()
-+        return true
-+    end
-     local cell = getCell()
--    if not cell then
++    if not job then return recover() end
++    local cell = getCell()
 +    local chunk = cell and cell:getChunkForGridSquare(job.x, job.y, 0)
 +    if not chunk or chunk:getLoadID() ~= job.loadId then
 +        finishJob(job)
@@ -397,7 +711,7 @@
 +        local z = job.minZ + math.floor(slot / 64)
 +        if z > job.maxZ then
 +            if job.discovery then
-+                recover(job)
++                if not recover(job) or not checkBackfilled(cell, job.key) then return false end
 +                job.cursor, job.discovery = 0, false
 +            else
 +                finishJob(job)
@@ -450,61 +764,106 @@
 +                local loaded = cell:getChunkForGridSquare(source.x, source.y, 0)
 +                if loaded and loaded:getLoadID() == source.loadId then
 +                    Mirror.collectChunk(loaded, loaded:getMinLevel(), sourceKey, true)
-+                end
-+            end
-+        end
-+        startWorker()
-+    end
-+    if minZ >= 0 or tail - first + 1 >= MAX_CHUNKS then return end
-+    local origin = chunk:getGridSquare(0, 0, 0)
-+    if not origin then return end
-+    local x = math.floor(origin:getX() / 8) * 8
-+    local y = math.floor(origin:getY() / 8) * 8
-+    key = key or aparosa_BD_Build.chunkKey(x, y)
-+    if queued[key] then
-+        local job = queued[key]
-+        job.loadId, job.minZ, job.maxZ = chunk:getLoadID(), minZ, math.min(-1, chunk:getMaxLevel())
-+        job.cursor, job.discovery = 0, true
-         return
-     end
--    local now = getTimestampMs()
--    for _, record in ipairs(aparosa_BD_Rooms.saved()) do
--        local s = shape(record)
--        if mirrored[record] ~= s then
--            record.mirrorVer = now
--            writeCopies(cell, record, false)
--            mirrored[record] = s
--        end
+                 end
+             end
+         end
 -    end
+-    return false
 -end
 -
---- 読込の後の 1 回目: 今の記録を「写した形」として覚え、写しの無いマスへだけ置く（版は変えない。写しの無い前の世界は版を付ける）
--local function baseline()
+--- 丸ごと埋め戻した後、保存の前に落ちた地下室の記録を外す（v1.6.15、docs/error-sweep-2026-12-03-zh-tw.md の E3）。
+--- 埋め戻しは記録を消し床を外すが、記録は保存でしか書かれず、床を外した chunk は途中で書かれる。落ちると古い記録だけが
+--- 残り、読込の登録し直し（aparosa_BD_Rooms.reapplyAll）が床の無いマスを部屋・室内にしていた（1.6.13 でも同じ）。
+--- 錨の chunk が読まれた時（checkStaleQueue）と、錨に床の無い写しが読まれた時（restorePending）に呼ぶ。
+--- 記録の全マスの chunk が読まれていて、どのマスにも床が無い時だけ外す。読まれていない chunk が 1 つでも在れば何もしない
+--- （記録のどれかの chunk が読まれた時に見直す）。
+--- 本 mod が掘ったマスには必ず床を置くので（aparosa_BD_Build・aparosa_BD_Expand）、使っている地下室は外さない
+-local function dropIfFilled(id, z)
+-    local saved = aparosa_BD_Rooms.saved()
+-    local idx
+-    for i, r in ipairs(saved) do
+-        if identity(r) == id then
+-            idx = i
+-            break
+-        end
+-    end
+-    if not idx then
+-        return false
+-    end
+-    local record = saved[idx]
 -    local cell = getCell()
--    if not cell then
--        return
--    end
--    local now = getTimestampMs()
--    for _, record in ipairs(aparosa_BD_Rooms.saved()) do
--        if not record.mirrorVer then
--            record.mirrorVer = now
+-    local tiles = aparosa_BD_Expand.tilesOf(record)
+-    for _, t in ipairs(tiles) do
+-        -- chunk が読まれていなければ分からない。chunk が読まれていてマスが無いのは、物の無い地下のマスが
+-        -- 保存されないため（IsoGridSquare.java 2832〜2834 行 shouldSave）= 床が無い
+-        if not cell:getChunkForGridSquare(t.x, t.y, z) then
+-            return false
 -        end
--        writeCopies(cell, record, true)
--        mirrored[record] = shape(record)
+-        local sq = cell:getGridSquare(t.x, t.y, z)
+-        if sq and sq:getFloor() then
+-            return false
+-        end
 -    end
+-    local st = aparosa_BD_Rooms.live[record]
+-    if st then
+-        aparosa_BD_Rooms.removeRooms(tiles, z, st)
+-    end
+-    table.remove(saved, idx)
+-    aparosa_BD_Rooms.live[record] = nil
+-    log(string.format("stale record dropped (all %d tiles have no floor) %s", #tiles, id))
+-    return true
 -end
+--- 試し（v1.6.15 の E3）が直接呼べるように表に置く
+-aparosa_BD_Mirror.dropIfFilled = dropIfFilled
 -
---- ■ 戻す
--local pending = {}
--local started = -1
--
--local function onLoadGridsquare(sq)
--    if isClient() or not sq or sq:getZ() >= 0 or not sq:hasModData() then
--        return
+--- 並んだ chunk にマスが在る記録を見る。錨に床が在れば使っている地下室なので、それ以上は見ない
+-local function checkStaleQueue()
+-    if not recordChunks then
+-        buildRecordChunks()
 -    end
--    local rec = sq:getModData()[KEY]
--    if type(rec) == "table" then
--        table.insert(pending, rec)
+-    -- 記録が別の表に差し替わっていれば（写しからの復元など）一覧を作り直す
+-    for _, r in ipairs(aparosa_BD_Rooms.saved()) do
+-        if not chunksOfRecord[r] and anchorOf(r) then
+-            buildRecordChunks()
+-            break
+-        end
+-    end
+-    local cell = getCell()
+-    local suspects, keepWaiting = {}, {}
+-    for _, r in ipairs(aparosa_BD_Rooms.saved()) do
+-        local ax, ay, az = anchorOf(r)
+-        local hit = nil
+-        for k in pairs(chunksOfRecord[r] or {}) do
+-            if staleQueue[k] then
+-                hit = hit or {}
+-                hit[k] = true
+-            end
+-        end
+-        if ax and hit then
+-            local sq = cell:getGridSquare(ax, ay, az)
+-            if not (sq and sq:getFloor()) then
+-                if aparosa_BD_Mirror.chunksLoading({ r }) then
+-                    for k in pairs(hit) do
+-                        keepWaiting[k] = true
+-                    end
+-                else
+-                    table.insert(suspects, { id = identity(r), z = az })
+-                end
+-            end
+-        end
+-    end
+-    staleQueue = keepWaiting
+-    local dropped = false
+-    for _, s in ipairs(suspects) do
+-        if dropIfFilled(s.id, s.z) then
+-            dropped = true
+-        end
+-    end
+-    if dropped then
+-        buildRecordChunks()
+-        if aparosa_BD_Sync then
+-            aparosa_BD_Sync.publish()
+-        end
 -    end
 -end
 -
@@ -520,13 +879,23 @@
 -    pending = {}
 -    local cell = getCell()
 -    local changed = {}
+-    local deferred = {}
+-    local dropped = false
 -    for id, rec in pairs(newest) do
 -        local x, y, z = anchorOf(rec)
 -        local sq = cell:getGridSquare(x, y, z)
 -        -- 錨がまだ読まれていない時は何もしない（読まれた時に錨の写しがまた並ぶ）。錨に床が無い時は丸ごと埋め戻した物
 -        if sq and sq:getFloor() then
 -            local live = aparosa_BD_Expand.findRecordAt(x, y, z)
--            if not live then
+-            -- 周りの chunk が読込の途中なら、登録し直さずに写しを残し、次の 30 tick で見直す（chunksLoading の注）
+-            local around = { rec }
+-            if live then
+-                table.insert(around, live)
+-            end
+-            if aparosa_BD_Mirror.chunksLoading(around) then
+-                table.insert(deferred, rec)
+-                log(string.format("restore deferred: chunks still loading near %d,%d,%d", x, y, z))
+-            elseif not live then
 -                local record = copy(rec)
 -                table.insert(aparosa_BD_Rooms.saved(), record)
 -                table.insert(changed, record)
@@ -545,7 +914,13 @@
 -                table.insert(changed, live)
 -                log(string.format("record updated from newer square copy at %d,%d,%d", x, y, z))
 -            end
+-        elseif sq and dropIfFilled(id, z) then
+-            -- 錨に床が無い: 丸ごと埋め戻した地下室。古い記録が残っていれば外す（dropIfFilled の注）
+-            dropped = true
 -        end
+-    end
+-    if dropped and #changed == 0 and aparosa_BD_Sync then
+-        aparosa_BD_Sync.publish()
 -    end
 -    if #changed > 0 then
 -        -- 戻した部屋は前の建物が残っている事があるので、重なりの検査を飛ばす（拡張で登録し直す時と同じ。registerRects の注）
@@ -557,13 +932,35 @@
 -            aparosa_BD_Sync.publish()
 -        end
 -    end
+-    for _, rec in ipairs(deferred) do
+-        table.insert(pending, rec)
+-    end
 -end
+--- 試し（tools/f51-restore-race）が読込の途中で復元を走らせるための入口
+-aparosa_BD_Mirror.restoreNow = restorePending
 -
 -local function onTick()
 -    if started < 0 then
--        return
--    end
++        startWorker()
++    end
++    if (minZ >= 0 and not hasEntries(recordsByChunk)) or tail - first + 1 >= MAX_CHUNKS then return end
++    local origin = chunk:getGridSquare(0, 0, 0)
++    if not origin then return end
++    local x = math.floor(origin:getX() / 8) * 8
++    local y = math.floor(origin:getY() / 8) * 8
++    key = key or aparosa_BD_Build.chunkKey(x, y)
++    if minZ >= 0 and not recordsByChunk[key] then return end
++    if queued[key] then
++        local job = queued[key]
++        job.loadId, job.minZ, job.maxZ = chunk:getLoadID(), minZ, math.min(-1, chunk:getMaxLevel())
++        job.cursor, job.discovery = 0, true
+         return
+     end
 -    started = started + 1
+-    if migrated > 0 and started % 30 == 0 then
+-        log(string.format("old per-square copies removed: %d", migrated))
+-        migrated = 0
+-    end
 -    -- 読込の時の登録し直し（aparosa_BD_Rooms、60 tick 後）の後に、まず写しから戻し、次に今の記録を写しの元にする
 -    if started == 120 then
 -        restorePending()
@@ -575,9 +972,12 @@
 -    if ready and started % 30 == 0 and #pending > 0 then
 -        restorePending()
 -    end
+-    if ready and started % 30 == 0 and not isEmpty(staleQueue) then
+-        checkStaleQueue()
+-    end
 -end
 -
--Events.LoadGridsquare.Add(onLoadGridsquare)
+-Events.LoadChunk.Add(onLoadChunk)
 -Events.OnGameStart.Add(function()
 -    started = 0
 +    local job = { x = x, y = y, key = key, loadId = chunk:getLoadID(), minZ = minZ,

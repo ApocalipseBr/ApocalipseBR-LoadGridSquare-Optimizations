@@ -1,0 +1,17 @@
+--- a/media/lua/shared/aparosa_BasementDig/aparosa_BD_PlaceGuard.lua
++++ b/media/lua/shared/aparosa_BasementDig/aparosa_BD_PlaceGuard.lua
+@@ -142,5 +142,12 @@
+     end
+ end
+ 
+-Events.OnDoTileBuilding2.Add(onDoTileBuilding)
+-Events.OnDoTileBuilding3.Add(onDoTileBuilding)
++-- Build 42.23 renamed the input events; both versions pass the dragged item first.
++local keyboard = Events.OnDoTileBuilding_Keyboard or Events.OnDoTileBuilding2
++local joypad = Events.OnDoTileBuilding_Joypad or Events.OnDoTileBuilding3
++if keyboard then
++    keyboard.Add(onDoTileBuilding)
++end
++if joypad then
++    joypad.Add(onDoTileBuilding)
++end

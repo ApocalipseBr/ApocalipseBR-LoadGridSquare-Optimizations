@@ -1,6 +1,6 @@
 # MinidoracatBuilder migration cache
 
-`minidoracatbuilderfix` requires `MinidoracatBuilderFor42` from Workshop item `3830045886`. The build applies the placement diff to upstream `Place.lua` and emits `42/media/lua/shared/MinidoracatBuilder/Place.lua`. The reviewed release is `42.22.2-1.7.1`, for Project Zomboid Build `42.22.2` and later. The override retains upstream sliding doors, basement switch handling, and missing-region-flag rechecks for marked objects and stair landings. [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886) · [Placement diff](../../patches/minidoracat-builder/Place.patch) · [Compatibility notes](../issues/upstream-override-compatibility.md#builder-171-and-true-swimming-111)
+`minidoracatbuilderfix` requires `MinidoracatBuilderFor42` from Workshop item `3830045886`. The build applies the placement diff to upstream `Place.lua` and emits `42/media/lua/shared/MinidoracatBuilder/Place.lua`. The reviewed release is `42.22.2-1.9.0`, for Project Zomboid Build `42.22.2` and later. The override retains upstream sliding doors, basement switch handling, and missing-region-flag rechecks for marked objects and stair landings. [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886) · [Placement diff](../../patches/minidoracat-builder/Place.patch) · [Compatibility notes](../issues/upstream-override-compatibility.md#builder-171-and-true-swimming-111)
 
 ## Chunk loading and cache validity
 
@@ -17,6 +17,10 @@ Right-click the world and choose **Reset Builder Migration Cache** to clear the 
 ## Deferred gameplay state and refunds
 
 Zombie protection, container capacity, corner and floor flags, and light-switch registration apply when the cursor reaches the object. The worker preserves the author's ownership and container-upgrade checks. The 1.7.1 repair clears the full-square blocking flag on eligible non-solid objects and refreshes square properties, neighboring collision and pathfinding. Builder dismantling can resolve a legacy floor refund before the scan reaches it. Eligible floor materials stay on the original object until its ledger entry is confirmed. A legacy overlay stays in place until replacement attachment and its refund entry are confirmed. The worker restores temporary roof-visibility edits before processing migration. Unavailable ledgers, conflicts, and missing overlay hosts remain eligible for retry.
+
+## Debug-mode loading
+
+The orphan door and curtain worker has a separate function scope in the generated Place.lua. This keeps its locals apart from those in the top-level Lua chunk, within Kahlua's debug compiler limit. [Compatibility issue](../issues/upstream-override-compatibility.md#builder-debug-compiler-limit)
 
 ## Verification
 
