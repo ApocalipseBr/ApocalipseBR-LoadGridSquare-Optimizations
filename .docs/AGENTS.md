@@ -18,6 +18,8 @@ Use lowercase kebab-case filenames and relative Markdown links. Keep this index 
 
 ## Reports
 
+- [2026-12-05 Builder Workshop refresh](reports/2026-12-05-builder-workshop-refresh.md) records the Builder 1.11.0 rebase, staged validation and separate Basement Building compatibility failure.
+
 - [2026-12-04 Workshop refresh and placement events](reports/2026-12-04-workshop-refresh-and-placement-events.md) records the four current Workshop inputs, the Build 42.23 crash, and staged validation.
 
 - [2026-11-22 dedicated-server square-load snapshot](reports/2026-11-22-dedicated-server-square-load.md) records the baseline and measurement limits.

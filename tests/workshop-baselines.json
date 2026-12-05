@@ -24,9 +24,9 @@
       "mod_id": "MinidoracatBuilderFor42",
       "workshop_id": "3830045886",
       "reviewed_workshop_id": "3830045886",
-      "reviewed_modversion": "42.22.2-1.9.0",
+      "reviewed_modversion": "42.22.2-1.11.0",
       "overrides": {
-        "media/lua/shared/MinidoracatBuilder/Place.lua": "733e5efa984bf74e5c87cdf5fa276ff6d0e57afa25f905ad0b8699b2f8c3067e",
+        "media/lua/shared/MinidoracatBuilder/Place.lua": "7f5b79e4f46b4f677c9e1244fe52df56c6d253f09fac3375c1cfe621d95d788a",
         "media/lua/client/MinidoracatBuilder/RoofShow.lua": "1c735ab6ad98703acaa2ab30084848631aadb9665b36693fb2cc80cf7277959f"
       },
       "patch_dir": "minidoracat-builder"

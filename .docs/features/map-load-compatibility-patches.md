@@ -34,7 +34,7 @@ The mod dependency in `42/mod.info` orders each original before its companion. B
 
 ## MinidoracatBuilder
 
-- **Original** [Build Anything by Minidoracat, Workshop 3830045886](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886), mod ID `MinidoracatBuilderFor42`, inspected release `42.22.2-1.9.0`.
+- **Original** Build Anything by Minidoracat, Workshop `3830045886`, mod ID `MinidoracatBuilderFor42`. The inspected release is `42.22.2-1.11.0`. [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886)
 - **Override** Generates `42/media/lua/shared/MinidoracatBuilder/Place.lua` from the [placement diff](../../patches/minidoracat-builder/Place.patch).
 - **Dispatch and scan** The original ran `Place.migrate` on special objects during each `LoadGridsquare` callback. The companion queues a cursor for chunks that need work. The worker tracks the level, tile and object index so it can resume inside a dense square. It revalidates the square against the live cell, drops scans for unloaded chunks when detected, restarts a cursor when its chunk instance is loaded again, and caches static overlay and corner classifications.
 - **Migration index** The server and single-player can skip ordinary migration for previously verified empty chunks and revisit just the recorded candidate squares in other cached chunks. Multiplayer clients continue to use bounded discovery. The separate missing-tile check runs on every authoritative chunk load and hands off to the author's `OnTickEvenPaused` handler. See the [migration cache feature](minidoracatbuilder-migration-cache.md) for persistence, invalidation, manual reset and validation.

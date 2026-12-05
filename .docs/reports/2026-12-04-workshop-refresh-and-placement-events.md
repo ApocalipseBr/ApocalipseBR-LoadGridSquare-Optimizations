@@ -24,3 +24,9 @@ BasementDig upstream now uses sprite-filtered ladder loading and chunk-based leg
 ## Builder debug-mode follow-up
 
 The installed Place.lua reproduced the join log's LexState.new_localvar exception in Build 42.23.0-RC2 with Core.debug enabled. The same file compiled with Core.debug disabled. The companion's patched orphan worker now has a separate function scope. The portable fixtures and staged benchmark build passed. CompileWorkshopLua.java compiled all 22 Lua files in both modes from the staged package and again from the local Workshop installation. Windows blocked renaming the Workshop package directory, so the verified Place.lua was installed by replacing that one file. A live multiplayer join still needs verification.
+
+## Builder 1.9.1 refresh
+
+Steam installed Build Anything `42.22.2-1.9.1` from Workshop item `3830045886`, manifest `4936602329782990072`. The shared `Place.lua` adds full-wall window support to wall, floor, and roof checks and blocks stair exits across those windows. Its framed-window checks now pass the sprite to the updated upstream `Rules.framedWindow` API. The diff between the two patched releases matches the diff between the two upstream releases. The client `RoofShow.lua` source hash still matches, and its placement-event patch applies as before. [Reviewed source hashes](../../tests/workshop-baselines.json)
+
+All eight offline tests passed. The staged `npm run build` against the installed Workshop cache passed the regression fixtures, mocked benchmark, and package verification. The game’s Build 42.23.0-RC2 Kahlua compiler compiled all 22 packaged Lua files in both debug modes. The verified `Place.lua` was copied to the local Workshop authoring folder. Publishing and live multiplayer validation remain pending.

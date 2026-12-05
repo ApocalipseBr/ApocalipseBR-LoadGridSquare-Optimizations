@@ -1,6 +1,6 @@
 # MinidoracatBuilder migration cache
 
-`minidoracatbuilderfix` requires `MinidoracatBuilderFor42` from Workshop item `3830045886`. The build applies the placement diff to upstream `Place.lua` and emits `42/media/lua/shared/MinidoracatBuilder/Place.lua`. The reviewed release is `42.22.2-1.9.0`, for Project Zomboid Build `42.22.2` and later. The override retains upstream sliding doors, basement switch handling, and missing-region-flag rechecks for marked objects and stair landings. [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886) · [Placement diff](../../patches/minidoracat-builder/Place.patch) · [Compatibility notes](../issues/upstream-override-compatibility.md#builder-171-and-true-swimming-111)
+`minidoracatbuilderfix` requires `MinidoracatBuilderFor42` from Workshop item `3830045886`. The build applies the placement diff to upstream `Place.lua` and emits `42/media/lua/shared/MinidoracatBuilder/Place.lua`. The reviewed release is `42.22.2-1.11.0`, Workshop manifest `4045615612003905968`. The override carries forward upstream tree placement, floor-tile refund bookkeeping and container capacity previews. The migration worker passes its settings snapshot to the same capacity calculation used for placement and previews. [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886) · [Placement diff](../../patches/minidoracat-builder/Place.patch) · [Release validation](../reports/2026-12-05-builder-workshop-refresh.md)
 
 ## Chunk loading and cache validity
 

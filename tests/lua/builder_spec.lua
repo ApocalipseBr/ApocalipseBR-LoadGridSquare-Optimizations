@@ -247,7 +247,7 @@ local container = {
 IsoFlagType.container = "container"
 local storageProps = {
     has = function(_, flag) return flag == "container" end,
-    get = function() return "50" end,
+    get = function(_, key) return ({ container = "crate", ContainerCapacity = "50" })[key] end,
 }
 local storageData = { CCStorageTier = 1 }
 local storage = {
@@ -264,3 +264,11 @@ Place.fitContainers(storage, { ContainerCapacityMultiplier = 2 })
 assert(capacity == 100 and storageData.builderCap, "Builder records when it applies its multiplier")
 Place.fitContainers(storage, { ContainerCapacityMultiplier = 1 })
 assert(capacity == 50 and not storageData.builderCap, "only Builder-managed capacity is restored")
+
+Entry.settings = function() return { ContainerCapacityMultiplier = 1.15 } end
+local sprite = storage:getSprite()
+local preview = Place.capacitiesOf(sprite)
+Place.fitContainers(storage)
+assert(preview[1][1] == "crate" and preview[1][2] == 58 and capacity == 58,
+    "preview and live settings agree when capacity rounds up from a half unit")
+assert(Place.capacitiesOf(sprite, true)[1][2] == 50, "recipe previews use the sprite's base capacity")
