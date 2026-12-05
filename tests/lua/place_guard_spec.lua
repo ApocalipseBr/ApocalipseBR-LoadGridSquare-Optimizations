@@ -40,7 +40,4 @@ for _, names in ipairs({
     checkPlacement(joypad.callbacks[1])
 end
 
-local keyboard, oldKeyboard = event(), event()
-loadGuard({ OnDoTileBuilding_Keyboard = keyboard, OnDoTileBuilding2 = oldKeyboard })
-assert(#keyboard.callbacks == 1 and #oldKeyboard.callbacks == 0)
 loadGuard({})

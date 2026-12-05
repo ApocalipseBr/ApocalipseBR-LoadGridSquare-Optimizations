@@ -35,17 +35,16 @@
       "mod_id": "aparosa_BasementDig",
       "workshop_id": "3806513504",
       "reviewed_workshop_id": "3806513504",
-      "reviewed_modversion": "1.6.15",
+      "reviewed_modversion": "1.6.16",
       "overrides": {
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Build.lua": "3244a5017e832903aaaa6fa64a7d807455ef607a6cc6a983bbed5216a62cbb03",
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Ladder.lua": "76ce6bdbe9b264934303a41524c844edb3db7d371533e7c4766bde5916b602c0",
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Mirror.lua": "bbc779e821eb2b9b39850bd8372031baca2450f505d0e56f681187aa7377af52",
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Adopt.lua": "5a9270ffd2cf679ec3f252a3c402b34d86470fede200c148e0da7cc783a6b11a",
-        "media/lua/shared/aparosa_BasementDig/aparosa_BD_Sync.lua": "b5513b481d4c19468ffd79a4812a4b0503387470871909bca32c16c0b372b534",
+        "media/lua/shared/aparosa_BasementDig/aparosa_BD_Sync.lua": "d5926967d2ad926889017ec24273ef0385828cae905dca2132117d589b36c78f",
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Expand.lua": "51f1792416ea2bdc696d668a4b8da1c94199800657abf9525c1247fad1b545ea",
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Entity.lua": "ecb7a877a4396ce3bfa249f6511a5df6038ada77530d0286e346a67e63da985d",
-        "media/lua/shared/aparosa_BasementDig/aparosa_BD_Rooms.lua": "fa7a3c618e4f6a67a2d12cf8a46a63b076abbbedd7f73d2cc2bb6cec90855697",
-        "media/lua/shared/aparosa_BasementDig/aparosa_BD_PlaceGuard.lua": "945ec293cc2447fe20a8b86db75c8e01022ba6ccdf45eb32f09406bbf39384ec"
+        "media/lua/shared/aparosa_BasementDig/aparosa_BD_Rooms.lua": "5aed8053032fef0a6766ac63e2d0296d510c5a9748683a170968d4f1cb417dbe"
       },
       "patch_dir": "basement-dig"
     }
