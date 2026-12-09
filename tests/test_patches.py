@@ -33,9 +33,8 @@ class PatchTests(unittest.TestCase):
                 for name in spec["overrides"]:
                     if companion in GENERATED:
                         self.assertNotIn(name.lower(), files)
-                        if spec["patch_dir"] != "true-swimming":
-                            diff = ROOT / "patches" / spec["patch_dir"] / (Path(name).stem + ".patch")
-                            self.assertTrue(diff.is_file(), diff)
+                        diff = ROOT / "patches" / spec["patch_dir"] / (Path(name).stem + ".patch")
+                        self.assertTrue(diff.is_file(), diff)
                         continue
                     self.assertIn(name.lower(), files)
                     file = files[name.lower()]

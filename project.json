@@ -28,7 +28,7 @@
         },
         "ApocalipseBR_TrueSwimming_fix": {
             "name": "ApocalipseBR - True Swimming Fix",
-            "description": "Cleans up orphaned True Swimming pontoons using a sprite-specific load callback.",
+            "description": "Cleans up orphaned True Swimming pontoons and fixes multiplayer swimming XP.",
             "require": "\\TrueSwimming",
             "versionMin": "42.0",
             "poster": "poster.png",

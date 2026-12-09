@@ -1,0 +1,50 @@
+--- a/media/lua/client/TrueSwimming.lua
++++ b/media/lua/client/TrueSwimming.lua
+@@ -237,29 +237,13 @@
+     if not TS.isSwimming(p) or not sbOn("Enabled", true) then return end
+     local stx = TS.stateOf(p)
+     if stx and stx.drowning then return end   -- en train de se noyer : plus de fatigue ni de degats, l'emote fait le reste
+-    -- l'ENDURANCE : en solo elle se retire ici, une image de deplacement = un appel. En multi c'est le SERVEUR qui la
+-    -- tient (IsoPlayer.updateEndurance sort tout de suite si GameClient.client ; le serveur la calcule sur sa copie et
+-    -- la renvoie par SyncPlayerStats / PlayerStats) : la retirer ici serait ecrase par sa valeur au paquet suivant —
+-    -- « la barre se recharge quand je nage », constate en coop le 22/09/2026. Le serveur applique donc TS.drain sur sa
+-    -- copie (TrueSwimmingServer.lua) ; le client garde l'XP, la perte d'objets et la noyade, qui lisent la valeur synchronisee.
+-    if not isClient() then TS.drain(p, 1) end
++    -- En multi, le serveur retire l'endurance et attribue l'XP (TrueSwimmingServer.lua).
++    if not isClient() then
++        TS.drain(p, 1)
++        TS.awardSwimXP(p, 1, GameTime.getInstance():getMultiplier())
++    end
+     local stats = p:getStats()
+-    -- (Aquatsar divisait le cout par 10 en visee ; ici la visee immobile = surplace sans deplacement, donc pas
+-    --  d'appel (isJustMoved faux) et la recuperation vanilla joue ; en visee + deplacement, plein tarif : pas de nage a
+-    --  prix casse en marchant de cote)
+-    p:getXp():AddXP(Perks.Fitness, 0.05)
+     local endurance = stats:get(CharacterStat.ENDURANCE)
+-    -- COMPETENCE NATATION (perk custom "Swimming", declaree dans 42/media/perks.txt, chargee par CustomPerks du moteur) :
+-    -- meme recette que la course vanilla (server/XpSystem/XpUpdate.lua, onPlayerMove) : a chaque image de deplacement, une
+-    -- chance sur 700 (ajustee a la vitesse du jeu) de gagner 1 XP, tant que l'endurance est au-dessus du seuil d'alerte.
+-    -- Le niveau reduit le cout d'endurance dans TS.drain (partage client/serveur).
+-    -- pcall : si le multiplicateur global d'XP est coupe, le moteur cherche l'option sandbox "MultiplierConfig.Swimming"
+-    -- (declaree dans sandbox-options.txt) ; une erreur Java ici ne doit jamais interrompre le reste du tick.
+-    if Perks.Swimming and endurance > stats:getEnduranceWarning()
+-        and ZombRand(700 * GameTime.getInstance():getInvMultiplier()) == 0 then
+-        local okXp = pcall(function() p:getXp():AddXP(Perks.Swimming, 1) end)
+-        if not okXp and TS_LOG then print("TrueSwimming: AddXP Natation refuse par le moteur (option MultiplierConfig.Swimming ?)") end
+-    end
+     local inv = p:getInventory()
+     local weight = inv:getCapacityWeight()
+     local maxWeight = p:getMaxWeight() * 0.9
+@@ -537,11 +521,7 @@
+     if swimming then
+         st.ticks = st.ticks + 1
+         protegerPieds(p, st)
+-        -- la fatigue de la brasse, a chaque image ou le joueur a bouge. Meme condition que l'evenement OnPlayerMove du
+-        -- solo (IsoPlayer.update : isJustMoved && !isNpc), mais cet evenement n'est declenche QUE hors reseau
+-        -- (moteur 42.20.4, IsoPlayer l.2143 : !GameClient.client && !GameServer.server) : en multi il ne part jamais et
+-        -- l'endurance ne descendait pas (constate en coop le 22/09/2026). L'endurance est a l'autorite du client
+-        -- (aucune stat ENDURANCE dans les paquets reseau), donc la retirer ici vaut en solo comme en multi.
++        -- Effets locaux de la brasse lorsque le joueur se deplace.
+         if p:isJustMoved() then TS.onPlayerMove(p) end
+         -- course et sprint permis : brasse plus rapide (noeuds run x1,4 / sprint x2) mais plus couteuse (x1,5 / x2,5)
+         -- la visee reste possible (pour le joueur local, la machine d'etats tourne juste apres la lecture de la souris :

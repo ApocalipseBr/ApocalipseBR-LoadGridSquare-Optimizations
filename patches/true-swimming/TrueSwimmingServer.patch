@@ -1,0 +1,66 @@
+--- a/media/lua/server/TrueSwimmingServer.lua
++++ b/media/lua/server/TrueSwimmingServer.lua
+@@ -12,6 +12,7 @@
+ --  3. Mouiller sa copie du joueur : le mouille des vetements est calcule par le serveur et pousse au client.
+ --  4. Retirer l'ENDURANCE de la brasse : en multi, IsoPlayer.updateEndurance ne tourne que sur le serveur, qui renvoie
+ --     la valeur au client ; une soustraction faite sur le client est ecrasee au paquet suivant.
++--  5. Attribuer l'XP de nage via addXp a partir des deplacements observes sur les cases d'eau du serveur.
+ -- La noyade, les objets perdus, le lavage et les sons restent sur le client du nageur (son inventaire lui appartient ;
+ -- il lit l'endurance synchronisee) ; l'animation arrive aux autres joueurs par la variable "tswim", inscrite dans la
+ -- liste des variables repliquees (addVariableToSyncList, fichier client).
+@@ -24,9 +25,35 @@
+ local seen = {}
+ local ticks = 0
+ local lastMove = {}   -- par joueur : horodatage (ms) du dernier tick ou il nageait en avancant
++local xpMovement = {}
+ local resting = {}    -- par joueur : vrai si C'EST NOUS qui avons pose isResting (planche), pour le retirer proprement
+ 
+ local function keyOf(p) return "srv" .. tostring(p:getOnlineID()) end
++
++local function updateSwimXP(p, key, sq, planche, nowMs)
++    -- Le drapeau tswim distingue la nage du pataugeage et des embarcations sans vehicule.
++    if planche or not p:isPlayerMoving() or not p:getVariableBoolean("tswim") or TS.peuProfond(sq) then
++        xpMovement[key] = nil
++        return
++    end
++
++    local x, y = p:getX(), p:getY()
++    local last = xpMovement[key]
++    if not last or last.player ~= p then
++        xpMovement[key] = { player = p, x = x, y = y, ms = nowMs }
++        return
++    end
++    if x == last.x and y == last.y then return end
++
++    -- La position arrive par paquets. Comptabiliser le temps entre deux deplacements
++    -- observes, sans rattraper une longue pause ni donner d'XP contre un obstacle.
++    local elapsed = nowMs - last.ms
++    last.x, last.y, last.ms = x, y, nowMs
++    if elapsed > 0 then
++        local frames = elapsed <= 250 and elapsed / 16.667 or 1
++        TS.awardSwimXP(p, frames, frames)
++    end
++end
+ 
+ local function tick()
+     local players = getOnlinePlayers()
+@@ -62,8 +89,10 @@
+                 else
+                     lastMove[key] = nil
+                 end
++                updateSwimXP(p, key, sq, planche, nowMs)
+             else
+                 lastMove[key] = nil
++                xpMovement[key] = nil
+                 if resting[key] then p:setIsResting(false); resting[key] = nil end
+             end
+         end
+@@ -78,7 +107,7 @@
+     for key, v in pairs(seen) do
+         if v then seen[key] = false else g = g + 1; gone[g] = key end
+     end
+-    for i = 1, g do TS.restoreOwner(gone[i]); seen[gone[i]] = nil; lastMove[gone[i]] = nil; resting[gone[i]] = nil end
++    for i = 1, g do TS.restoreOwner(gone[i]); seen[gone[i]] = nil; lastMove[gone[i]] = nil; resting[gone[i]] = nil; xpMovement[gone[i]] = nil end
+     -- seulement les zombies qu'AUCUN client ne simule (isLocal() faux ici) : les autres sont tenus a terre par leur client
+     TS.keepZombiesAshore(swimmers, n, false)
+ end

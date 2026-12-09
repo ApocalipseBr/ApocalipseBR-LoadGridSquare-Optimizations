@@ -1,6 +1,6 @@
 id=ApocalipseBR_TrueSwimming_fix
 name=ApocalipseBR - True Swimming Fix
-description=Cleans up orphaned True Swimming pontoons using a sprite-specific load callback.
+description=Cleans up orphaned True Swimming pontoons and fixes multiplayer swimming XP.
 poster=poster.png
 icon=icon.png
 require=\TrueSwimming

@@ -1,0 +1,20 @@
+--- a/media/lua/shared/TrueSwimmingShared.lua
++++ b/media/lua/shared/TrueSwimmingShared.lua
+@@ -626,6 +626,17 @@
+     if lvl > 10 then lvl = 10 end
+     return 1.0 - 0.05 * lvl
+ end
++-- XP de nage : addXp applique les multiplicateurs et le moteur synchronise l'XP en multi.
++function TS.awardSwimXP(p, frames, rollFrames)
++    addXp(p, Perks.Fitness, 0.05 * frames)
++    local stats = p:getStats()
++    if Perks.Swimming and stats:get(CharacterStat.ENDURANCE) > stats:getEnduranceWarning()
++        and ZombRandFloat(0, 700) < rollFrames then
++        local ok, err = pcall(addXp, p, Perks.Swimming, 1.25)
++        if not ok and TS.LOG then print("TrueSwimming: XP Natation refusee : " .. tostring(err)) end
++    end
++end
++
+ function TS.drain(p, frames)
+     local coeff = TS.difficulty(p) * TS.sbMul("StaminaMul") * TS.swimSkillMul(p)
+     if p:isSprinting() then coeff = coeff * 2.5 elseif p:isRunning() then coeff = coeff * 1.5 end

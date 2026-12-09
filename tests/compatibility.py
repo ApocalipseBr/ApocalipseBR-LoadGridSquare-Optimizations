@@ -14,13 +14,13 @@ BASELINES = json.loads((ROOT / "tests/workshop-baselines.json").read_text(encodi
 if __package__ in ("", None):
     sys.path.insert(0, str(ROOT))
 from scripts.lua_diff import apply_diff
-from scripts.true_swimming import COMPANION as SWIMMING, patch_source
+from scripts.true_swimming import COMPANION as SWIMMING, LUA_PATH as SWIMMING_SHARED, patch_source
 
 GENERATED = {
     companion: spec for companion, spec in BASELINES["mods"].items() if "patch_dir" in spec
 }
 GENERATED_TESTS = {
-    SWIMMING: ("true_swimming_spec.lua", "true_swimming_dock.lua"),
+    SWIMMING: ("true_swimming_spec.lua", "true_swimming_dock.lua", "true_swimming_xp_spec.lua"),
     "minidoracatbuilderfix": ("builder_spec.lua", "roof_show_spec.lua"),
     "apocalipsebr_basementdig_fix": ("basement_spec.lua", "expansion_spec.lua", "room_commit_spec.lua", "place_guard_spec.lua"),
 }
@@ -124,11 +124,10 @@ def generate_companion(workshop_root, companion, *, reviewed):
         if observed != baseline:
             print(f"INFO {label}: {path} differs from reviewed SHA-256 {baseline}")
         try:
-            if companion == SWIMMING:
-                generated[path] = patch_source(source)
-            else:
-                patch = ROOT / "patches" / spec["patch_dir"] / (Path(path).stem + ".patch")
-                generated[path] = apply_diff(source, patch.read_bytes())
+            patch = ROOT / "patches" / spec["patch_dir"] / (Path(path).stem + ".patch")
+            generated[path] = apply_diff(source, patch.read_bytes())
+            if companion == SWIMMING and path == SWIMMING_SHARED:
+                generated[path] = patch_source(generated[path])
         except (OSError, ValueError) as error:
             raise ValueError(f"{label}: {path}: {error}. Review patches/{spec['patch_dir']}.") from error
         try:

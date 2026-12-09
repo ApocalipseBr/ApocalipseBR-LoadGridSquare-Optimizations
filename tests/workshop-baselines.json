@@ -16,7 +16,9 @@
       "reviewed_workshop_id": "3802372726",
       "reviewed_modversion": "1.11",
       "overrides": {
-        "media/lua/shared/TrueSwimmingShared.lua": "e801cdea69ecc1d6f3565bc785f8ed05ef87639a1c52325b7eb6e96f11f41a05"
+        "media/lua/shared/TrueSwimmingShared.lua": "e801cdea69ecc1d6f3565bc785f8ed05ef87639a1c52325b7eb6e96f11f41a05",
+        "media/lua/client/TrueSwimming.lua": "cd950b7ca6b8f0a3a9a43bfb2645a22f8ca2f283c792b85e9f56d48729a31a7f",
+        "media/lua/server/TrueSwimmingServer.lua": "100f891d39d96a5b03fc5503e93d92883f580cf35c1c471625326d9fdc38e417"
       },
       "patch_dir": "true-swimming"
     },

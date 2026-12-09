@@ -28,9 +28,10 @@ The mod dependency in `42/mod.info` orders each original before its companion. B
 ## True Swimming
 
 - **Original** [True Swimming by Harkwood, Workshop 3802372726](https://steamcommunity.com/sharedfiles/filedetails/?id=3802372726), mod ID `TrueSwimming`. The reviewed baseline uses version `1.11` from the public Workshop listing.
-- **Override** The build generates `42/media/lua/shared/TrueSwimmingShared.lua` from the selected upstream file using the [orphan-pontoon patch](../../patches/true-swimming/orphan-pontoon.after.lua).
+- **Overrides** The build generates `42/media/lua/client/TrueSwimming.lua`, `42/media/lua/server/TrueSwimmingServer.lua` and `42/media/lua/shared/TrueSwimmingShared.lua` from the selected upstream files using the [True Swimming patches](../../patches/true-swimming/). The shared override also applies the orphan-pontoon replacement.
 - **Behavior** Replaces the Lua object scan on every square with a handler at priority 0 for `TrueSwimming_ponton`. It still checks the object's name before removing it with `RemoveTileObject`. The shared override runs wherever the original swimming module loads, including multiplayer clients handling streamed chunks.
 - **Shallow water** The separate `LoadGridsquare` handler remains because depth classification and water walkability depend on square properties and neighboring squares. Active pontoon save cleanup is preserved.
+- **Swimming XP** The server checks for a swimming player who actually changed position in water and awards XP using Build 42's `addXp` API. Fitness earns 0.05 base XP per nominal 60 Hz frame of movement. Swimming keeps its endurance requirement and awards 1.25 base XP per successful roll. Single-player uses the same award function.
 
 ## MinidoracatBuilder
 

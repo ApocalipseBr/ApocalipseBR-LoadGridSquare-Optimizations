@@ -14,7 +14,7 @@ Plain `npm run build` finds SteamCMD on PATH or uses the executable set by `STEA
 
 ## Generated Lua overrides
 
-Builder and BasementDig use unified diffs in [patches/](../../patches/). Each hunk requires unique matching context in the current upstream Lua. The line numbers in a diff can shift as the author edits other parts of the file. True Swimming uses [before and after snippets](../../patches/true-swimming/) for the orphan-pontoon hook. The build logs the effective Workshop mod version, the LF-normalized SHA-256 of each source file, and each fixture that passes. Source drift on a generated target is reported for review. Missing or ambiguous context, a syntax error in any override or a failing fixture stops promotion.
+Builder and BasementDig use unified diffs in [patches/](../../patches/). Each hunk requires unique matching context in the current upstream Lua. The line numbers in a diff can shift as the author edits other parts of the file. True Swimming uses client, server and shared [XP diffs](../../patches/true-swimming/) and before-and-after snippets for the orphan-pontoon hook. The build logs the effective Workshop mod version, the LF-normalized SHA-256 of each source file, and each fixture that passes. Source drift on a generated target is reported for review. Missing or ambiguous context, a syntax error in any override or a failing fixture stops promotion.
 
 To refresh a unified diff, start with the new upstream file and edit a scratch copy with the intended local changes. Generate the replacement diff with:
 
@@ -22,7 +22,7 @@ To refresh a unified diff, start with the new upstream file and edit a scratch c
 python -m scripts.lua_diff <upstream.lua> <edited.lua> <patches/mod/file.patch>
 ```
 
-Run the build against the same Workshop revision. It checks Builder's deferred migration, refund transfer, cache hits and sliding-door frames, BasementDig's ladder hook, late-anchor record recovery and multiplayer floor adoption, and True Swimming's orphan cleanup, shallow water and dock behavior.
+Run the build against the same Workshop revision. It checks Builder's deferred migration, refund transfer, cache hits and sliding-door frames, BasementDig's ladder hook, late-anchor record recovery and multiplayer floor adoption, and True Swimming's orphan cleanup, shallow water, dock behavior and XP awards.
 
 PZ Studio stages the output using the same build configuration as the other companions. The build verifies that the package contains the tested bytes and the expected dependency metadata before replacing the configured output. It preserves a published item ID from the previous `workshop.txt` when the project's Workshop configuration leaves the ID unset. Use `--output <directory>` for a separate build destination. `npm run watch` generates the package first and continues watching authored mod files. Rerun the build after editing a patch snippet or refreshing Workshop inputs.
 
@@ -41,6 +41,7 @@ PZ Studio stages the output using the same build configuration as the other comp
 | `startup_logs_spec.lua` | Each startup reporter emits the expected status for ready and missing hooks. |
 | `true_swimming_spec.lua` | One sprite handler removes an orphan pontoon and leaves other objects alone. The shallow-water and save hooks still register. |
 | `true_swimming_dock.lua` | Wooden docks stay dry and the invisible pontoon leaves water swimmable. The real square-load callback opens shallow water once and skips deep water. The save hook removes active pontoons, leaves unloaded chunks alone and allows the square to reopen later. |
+| `true_swimming_xp_spec.lua` | The server awards XP for movement in water. The fixture checks single-player, multiplayer client suppression, the new award amount, low endurance, floating and stationary players. |
 | `builder_spec.lua` | Chunk loads queue one worker, defer material transfer until the ledger is ready, and preserve region rechecks on cache hits. A refund lookup can transfer pending materials before the migration worker runs, with one ledger write across both paths. Stale ledger entries and vanilla floors return no refund. The last sliding-door frame stays in place. |
 | `roof_show_spec.lua` | Roof restoration registers on keyboard and joypad in old and new event tables. |
 | `place_guard_spec.lua` | The upstream Basement Building guard registers once per available input in each Build 42 event table and tolerates missing events. |
@@ -102,3 +103,5 @@ The resumable adoption fixture forces checkpoints after the structural edit and 
 The November 27 refresh passed eight offline tests, the four-mod compatibility check and the staging build against the installed Workshop cache. The old Builder patch reproduced the missing-hunk failure on `1.5.0`. The installed game's Kahlua compiled all 15 staged Lua files and ran all six fixtures, including the expanded refund, water and adoption tests. Live dedicated-server gameplay remains to be verified.
 
 The local Workshop cache and a fresh anonymous SteamCMD download produced byte-identical packages for Builder `42.22.2-1.3.0`, BasementDig `1.6.13` and True Swimming `1.11`. PZ Studio packaged five generated Lua files whose bytes matched the tested output. The BasementDig files match the prior overrides after normalizing line endings. All 13 packaged Lua files compiled in the installed game's Kahlua runtime, and all six mocked gameplay and startup fixtures passed against the packaged files. Synthetic upstream additions survived in all five overrides. A conflicting Builder edit stopped promotion and left the previous package byte-for-byte intact. A live multiplayer smoke test is still pending.
+
+The True Swimming XP change passed `py -3 -B -m unittest discover -s tests -v` and `npm run build -- --workshop-root <local Workshop cache> --output <staging directory>` against True Swimming 1.11. PZ Studio verified all three generated True Swimming overrides against the staged package. Live multiplayer XP sync remains unverified.
