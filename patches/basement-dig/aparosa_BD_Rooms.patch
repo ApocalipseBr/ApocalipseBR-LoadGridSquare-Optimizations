@@ -24,20 +24,133 @@
  -- （BuildingDef.calculateMetaID）。そのため元の 4x2 を必ず最初に置く。北西へ広げた時だけ metaID が変わり、
  -- 古い建物は次の読み込みまで残る（読み込み時は ModData から 1 つにまとめて登録し直すので消える）
 -function aparosa_BD_Rooms.registerRects(rects, z, replacing, name, fast, extras)
-+function aparosa_BD_Rooms.registerRects(rects, z, replacing, name, fast, extras, growthAnchor)
++function aparosa_BD_Rooms.registerRects(rects, z, replacing, name, fast, extras, growthAnchor, clientAppend)
      -- ゲームの更新で内蔵機能が無くなった時に、読みにくいエラーではなく記録を残す（aparosa_BD_Compat も参照）
      if not BuildingRoomsEditor or not BuildingRoomsEditor.getInstance then
          log("BuildingRoomsEditor is missing; the game update may have changed it")
-@@ -220,7 +221,7 @@
+@@ -218,12 +219,19 @@
+     end
+     if not editor:isValid() then
          log("editor invalid: " .. tostring(editor:getInvalidString()))
++        if clientAppend then BuildingRoomsEditor.Reset() end
          return false
      end
 -    aparosa_BD_Rooms.applyEditor(editor, fast and building or nil)
-+    aparosa_BD_Rooms.applyEditor(editor, fast and building or nil, growthAnchor, z)
++    if clientAppend then
++        building:applyChanges(false)
++        BuildingRoomsEditor.Reset()
++    else
++        aparosa_BD_Rooms.applyEditor(editor, fast and building or nil, growthAnchor, z)
++    end
      -- 速い登録では客も原版の updateSquares を通らないので、客でもマスに部屋を付ける（番号は Lua の数で丸まり得る。B44）
      if isServer() or fast then
-         aparosa_BD_Rooms.refreshServerSquares(rects, z)
-@@ -623,7 +624,8 @@
+-        aparosa_BD_Rooms.refreshServerSquares(rects, z)
++        local refreshed = aparosa_BD_Rooms.refreshServerSquares(rects, z, clientAppend)
++        if clientAppend and refreshed > 0 then invalidateLighting() end
+     end
+     for _, rc in ipairs(rects) do
+         aparosa_BD_Rooms.detachFromPlayerBuildings(rc, z)
+@@ -233,8 +241,10 @@
+     if #rooms > 1 then
+         aparosa_BD_Rooms.turnLightsOnIn(rects, z)
+     end
+-    log(string.format("room registered rects=%d rooms=%d first=%s fast=%s ms=%d", #rects, #rooms,
+-        aparosa_BD_Rooms.describeRect(rects[1], z), tostring(fast == true), getTimestampMs() - startMs))
++    if not clientAppend then
++        log(string.format("room registered rects=%d rooms=%d first=%s fast=%s ms=%d", #rects, #rooms,
++            aparosa_BD_Rooms.describeRect(rects[1], z), tostring(fast == true), getTimestampMs() - startMs))
++    end
+     -- 2 つ目の戻り値: 分け方の印（aparosa_BD_RoomSplit が数え直す時に、前と同じかを比べる）
+     return true, sig
+ end
+@@ -306,7 +316,7 @@
+ -- 部屋の番号（long）は Lua の数（double）では 2^53 を超えて下の桁が落ちるので（KahluaNumberConverter、42.20.4）、
+ -- 番号で探さず、RoomDef:getIsoRoom で部屋そのものを取り、setRoom で付ける。
+ -- setRoomID は「外」の印を外すために呼ぶ（番号は近い値になり得るが、部屋は直後の setRoom で正しい物に替わる）
+-function aparosa_BD_Rooms.refreshServerSquares(rects, z)
++function aparosa_BD_Rooms.refreshServerSquares(rects, z, clientAppend)
+     local metaGrid = getWorld():getMetaGrid()
+     local cell = getCell()
+     local fixed = 0
+@@ -328,12 +338,19 @@
+                         end
+                     end
+                     sq:RecalcProperties()
++                    if clientAppend then
++                        isoRoom:addSquare(sq)
++                        sq:invalidateRenderChunkLevel(2112)
++                    end
+                     fixed = fixed + 1
+                 end
+             end
+         end
+     end
+-    log(string.format("server squares refreshed %d", fixed))
++    if not clientAppend then
++        log(string.format("server squares refreshed %d", fixed))
++    end
++    return fixed
+ end
+ 
+ function aparosa_BD_Rooms.register(room, z)
+@@ -457,9 +474,10 @@
+ end
+ 
+ -- 記録全体を 1 つの建物として登録する（作った時・読み込み時）。live を記録全体で作り直す
+-function aparosa_BD_Rooms.registerRecord(record, replacing)
++function aparosa_BD_Rooms.registerRecord(record, replacing, clientAppend)
+     local rects = aparosa_BD_Rooms.rectsOf(record)
+-    local ok, sig = aparosa_BD_Rooms.registerRects(rects, record.z, replacing, aparosa_BD_Rooms.nameOf(record))
++    local ok, sig = aparosa_BD_Rooms.registerRects(rects, record.z, replacing,
++        aparosa_BD_Rooms.nameOf(record), clientAppend, nil, nil, clientAppend)
+     if ok then
+         local tiles = {}
+         for _, rc in ipairs(rects) do
+@@ -473,6 +491,43 @@
+         aparosa_BD_Rooms.live[record] = { tiles = tiles, cx = cx, cy = cy, sig = sig }
+     end
+     return ok
++end
++
++-- Append only below ground, where this building cannot change surface association.
++-- Keep the full editor for loaded switches, whose native room lights the Lua API cannot attach.
++function aparosa_BD_Rooms.registerClientAppend(record)
++    if not isClient() then return false end
++    local rects = aparosa_BD_Rooms.rectsOf(record)
++    local z = record.z
++    if #rects == 0 or z >= 0 or not invalidateLighting then return false end
++    local cell = getCell()
++    if not cell then return false end
++    local grid = getWorld():getMetaGrid()
++    local minX, minY = math.huge, math.huge
++    for _, rc in ipairs(rects) do
++        minX, minY = math.min(minX, rc.x), math.min(minY, rc.y)
++    end
++    local cellX, cellY = math.floor(minX / 256), math.floor(minY / 256)
++    if minX < 0 or minY < 0 or not grid:getCellData(cellX, cellY) then return false end
++
++    for _, rc in ipairs(rects) do
++        for x = rc.x, rc.x + rc.w - 1 do
++            for y = rc.y, rc.y + rc.h - 1 do
++                if grid:getRoomAt(x, y, z) or grid:getEmptyOutsideAt(x, y, z) then return false end
++                local square = cell:getGridSquare(x, y, z)
++                if square then
++                    -- A Lua number cannot round-trip every room ID at or above 2^53.
++                    if cellY >= 32 or cellX >= 65536 or square:getRoom() then return false end
++                    local objects = square:getObjects()
++                    for i = 0, objects:size() - 1 do
++                        if instanceof(objects:get(i), "IsoLightSwitch") then return false end
++                    end
++                end
++            end
++        end
++    end
++    -- registerRects additionally checks native rectangle adjacency before creating the draft.
++    return aparosa_BD_Rooms.registerRecord(record, false, true)
+ end
+ 
+ -- 記録を何件もまとめて、エディターの 1 回の applyChanges で登録する（入った時・起きた時。2026-09-26）。
+@@ -623,7 +678,8 @@
          end
      end
      if grewMain then
@@ -47,7 +160,7 @@
          st.sig = sig
          ok = okMain and ok
      end
-@@ -672,7 +674,7 @@
+@@ -672,7 +728,7 @@
          st.annex[k] = nil
      end
      local rects = liveRects(st)

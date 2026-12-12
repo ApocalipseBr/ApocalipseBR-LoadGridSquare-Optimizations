@@ -272,3 +272,35 @@ Place.fitContainers(storage)
 assert(preview[1][1] == "crate" and preview[1][2] == 58 and capacity == 58,
     "preview and live settings agree when capacity rounds up from a half unit")
 assert(Place.capacitiesOf(sprite, true)[1][2] == 50, "recipe previews use the sprite's base capacity")
+
+-- An untouched vanilla switch may acquire builderOn after the chunk is indexed.
+local switchData, restoredSwitches = {}, 0
+local switch = {
+    kind = "IsoLightSwitch",
+    getSquare = function() return square end,
+    hasModData = function() return switchData.builderOn ~= nil end,
+    getModData = function() return switchData end,
+    getTextureName = function() return "vanilla_switch" end,
+}
+contents[1] = switch
+square.isUserDefinedRoom = function() return true end
+Place.onLoaded = function(object)
+    assert(object == switch and switchData.builderOn == false)
+    restoredSwitches = restoredSwitches + 1
+end
+isServer = function() return false end
+cache.invalidate(square)
+fire("LoadChunk", chunk)
+fire("OnTick")
+assert(#cache.lookup(cache.index(), square, 0, 0) == 1 and restoredSwitches == 0)
+switchData.builderOn = false
+fire("LoadChunk", chunk)
+fire("OnTick")
+assert(restoredSwitches == 1, "saved switch state is restored on a candidate cache hit")
+isServer = function() return true end
+fire("LoadChunk", chunk)
+fire("OnTick")
+client = true
+fire("LoadChunk", chunk)
+fire("OnTick")
+assert(restoredSwitches == 1, "vanilla switch restoration is single-player only")

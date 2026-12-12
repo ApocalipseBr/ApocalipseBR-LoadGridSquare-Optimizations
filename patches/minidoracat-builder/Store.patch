@@ -1,0 +1,84 @@
+--- a/Store.lua
++++ b/Store.lua
+@@ -2,7 +2,7 @@
+ -- 一個 GOS 系統的存檔共用 10 MiB 的緩衝區，超過時檔案先被截斷才丟錯（SGlobalObjectSystem.java:273-298）。一本帳本所以
+ -- 存成好幾個系統 <名稱>_1、_2…（存檔 gos_<名稱>_<n>.bin），每個系統的 modData 是 { v = 格式版本, data = { [鍵] = 值 },
+ -- dict }：
+---   新的一筆放進第一片還有空間的，都滿了才開新的一片；有幾片看存檔資料夾裡有哪些檔，不另外記。
++--   新的一筆放進第一片還有空間的，都滿了才開新的一片；有幾片以世界存檔為準。
+ --   一筆寫進哪一片就留在那一片（專用伺服器存檔前沒有 Lua 事件，不能在存檔前搬）；改大了原本那一片放不下才換片。
+ --   記憶體裡不另外存一份：查一筆就是照順序問每一片（通常只有一兩片）。
+ -- 值會重複的帳本（地板、掛上去的圖：幾萬筆只有幾百種「圖名＋退料」）開的時候給 sig：每一片各有一張對照表 dict
+@@ -353,17 +353,66 @@
+     self.oldT[k], self.oldK[k] = old, oldKey
+ end
+ 
++-- ModStorage is outside the save, so its index can outlive a rollback or be absent after a transfer.
++-- The engine validates its hint and checks newer shard names without registering empty systems.
++local function lastNativeShard(name, high, low)
++    for i = high, low, -1 do
++        local candidate = zombie.globalObjects.SGlobalObjectSystem.new(name .. "_" .. i)
++        candidate:load()
++        if candidate:loadedWorldVersion() >= 0 then return i end
++    end
++end
++
++local function readShardIndex(name)
++    local storage = getModStorage()
++    if not storage then return end
++    local directory = string.gsub(getCurrentSaveName(), "\\", "/")
++    local world = string.match(directory, "[^/]+/[^/]+$") or directory
++    world = string.gsub(world, "[^%w_-]", function(c)
++        return string.format("%%%02X", string.byte(c))
++    end)
++    local path = "builder-shards/" .. world .. "/" .. name .. ".txt"
++    local reader = storage:reader(path)
++    if not reader then return storage, path end
++    local ok, value = pcall(function() return reader:readLine() end)
++    reader:close()
++    return storage, path, ok and tonumber(value) or nil
++end
++
++local function writeShardIndex(storage, path, last)
++    local writer = storage:writer(path)
++    if writer then
++        writer:writeln(tostring(last))
++        writer:close()
++    end
++end
++
++local function lastSavedShard(name)
++    if not getModStorage then
++        for i = Store.SHARD_MAX, 1, -1 do
++            if checkSaveFileExists("gos_" .. name .. "_" .. i .. ".bin") then return i end
++        end
++        return 0
++    end
++
++    local ok, storage, path, cached = pcall(readShardIndex, name)
++    local hint = ok and cached or 0
++    if hint < 0 or hint > Store.SHARD_MAX or hint % 1 ~= 0 then hint = 0 end
++    local anchor = hint > 0 and lastNativeShard(name, hint, hint)
++    local last = lastNativeShard(name, Store.SHARD_MAX, hint + 1)
++        or anchor or lastNativeShard(name, hint - 1, 1) or 0
++    if ok and storage and last ~= cached then
++        pcall(writeShardIndex, storage, path, last)
++    end
++    return last
++end
++
+ -- 開一本帳本（存檔 gos_<name>_<n>.bin）。opts：id（report 用）、label（log 用）、valid(值, 鍵)＝這一筆收不收、
+ -- sig(值)＝值的簽名（給了就用對照表；這時 valid 只看值）、mirror＝分片以前的存檔裡值的格式和現在一樣（settle）
+ function Store.open(name, opts)
+     local S = setmetatable({ name = name, id = opts.id, label = opts.label, valid = opts.valid, sig = opts.sig,
+         mirror = opts.mirror, shards = {}, m = 0, n = 0, left = {}, nleft = 0 }, Store) -- left＝放不進分片、還在舊表的
+-    -- 有幾片看存檔資料夾：不靠另一個存檔記的數字，哪個檔壞了都不影響找到其他片
+-    local last = 0
+-    for i = 1, Store.SHARD_MAX do
+-        if checkSaveFileExists("gos_" .. name .. "_" .. i .. ".bin") then last = i end
+-    end
+-    -- 一片都還沒有（新世界，或第一次用分片的版本）：先不開，第一筆要記的時候才開（pick）。用不到的帳本不佔 GOS 系統
++    local last = lastSavedShard(name)
+     for i = 1, last do openShard(S, i) end
+     byId[opts.id] = S
+     return S

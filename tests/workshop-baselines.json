@@ -1,5 +1,5 @@
 {
-  "game_build": "42.22.2",
+  "game_build": "42.23.0",
   "mods": {
     "ApocalipseBR_LiuDingTiles_fix": {
       "mod_id": "LiuDing_Tiles",
@@ -26,10 +26,11 @@
       "mod_id": "MinidoracatBuilderFor42",
       "workshop_id": "3830045886",
       "reviewed_workshop_id": "3830045886",
-      "reviewed_modversion": "42.22.2-1.11.0",
+      "reviewed_modversion": "42.22.2-1.14.0",
       "overrides": {
-        "media/lua/shared/MinidoracatBuilder/Place.lua": "7f5b79e4f46b4f677c9e1244fe52df56c6d253f09fac3375c1cfe621d95d788a",
-        "media/lua/client/MinidoracatBuilder/RoofShow.lua": "1c735ab6ad98703acaa2ab30084848631aadb9665b36693fb2cc80cf7277959f"
+        "media/lua/shared/MinidoracatBuilder/Place.lua": "716f7ed3fc7e6b666c8c0002a632c922519121e28898972db4440bc4cdcff2b6",
+        "media/lua/client/MinidoracatBuilder/RoofShow.lua": "1c735ab6ad98703acaa2ab30084848631aadb9665b36693fb2cc80cf7277959f",
+        "media/lua/server/MinidoracatBuilder/Store.lua": "bba6f0aa91218a46a5247a54515cd77a9e8c44cf973eefcd3cae8ad1ee1795da"
       },
       "patch_dir": "minidoracat-builder"
     },
@@ -37,7 +38,7 @@
       "mod_id": "aparosa_BasementDig",
       "workshop_id": "3806513504",
       "reviewed_workshop_id": "3806513504",
-      "reviewed_modversion": "1.6.16",
+      "reviewed_modversion": "1.6.17",
       "overrides": {
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Build.lua": "3244a5017e832903aaaa6fa64a7d807455ef607a6cc6a983bbed5216a62cbb03",
         "media/lua/shared/aparosa_BasementDig/aparosa_BD_Ladder.lua": "76ce6bdbe9b264934303a41524c844edb3db7d371533e7c4766bde5916b602c0",

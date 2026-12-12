@@ -10,8 +10,8 @@ The bundle keeps the original Workshop mods as dependencies. Each companion has 
 | --- | --- | --- | --- |
 | `ApocalipseBR_LiuDingTiles_fix` | [LiuDing Tiles](https://steamcommunity.com/sharedfiles/filedetails/?id=3736154771), `LiuDing_Tiles` | Unversioned Workshop item `3736154771`. The reviewed file is identified by its [SHA-256](tests/workshop-baselines.json). | [`LiuDing3DItem.lua`](ApocalipseBR_LiuDingTiles_fix/common/media/lua/server/Items/LiuDing3DItem.lua). `OnInitGlobalModData` now registers `MapObjects.OnLoadWithSprite` for the sledgehammer marker. The item is placed at its final height before synchronization, removing the old per-item `OnTick` callback. |
 | `ApocalipseBR_TrueSwimming_fix` | [True Swimming by Harkwood](https://steamcommunity.com/sharedfiles/filedetails/?id=3802372726), `TrueSwimming` | `1.11` | Generates client, server and shared Lua overrides from Workshop source. The server awards Swimming and Fitness XP for movement in water. A successful Swimming XP roll awards 1.25 base XP. `OnLoadedTileDefinitions` registers `MapObjects.OnLoadWithSprite` for orphaned pontoons. The separate shallow-water `LoadGridsquare` handler and pontoon cleanup on `OnSave` remain active. |
-| `minidoracatbuilderfix` | [Build Anything by Minidoracat](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886), `MinidoracatBuilderFor42` | `42.22.2-1.11.0` | [`Place.lua` patch](patches/minidoracat-builder/Place.patch). `LoadChunk` checks for missing-tile doors and curtains on the server or in single-player and queues indexed migration work for a bounded `OnTick` worker. Right-click **Reset Builder Migration Cache** in single-player or as a multiplayer admin. The [roof preview patch](patches/minidoracat-builder/RoofShow.patch) supports both sets of placement events. Requires game Build `42.22.2` or later. |
-| `apocalipsebr_basementdig_fix` | [Basement Building](https://steamcommunity.com/sharedfiles/filedetails/?id=3806513504), `aparosa_BasementDig` | `1.6.16` | Generates [eight Lua overrides](patches/basement-dig/). Upstream supplies the placement guard and registers growth tiles before merging them after a delay. The companion can use the scoped Java commit for that merge on dedicated servers. Ladder repairs and recovery use bounded workers, and multiplayer floor adoption limits mirror work to the affected basement. Requires game Build `42.20.0` or later. |
+| `minidoracatbuilderfix` | [Build Anything by Minidoracat](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886), `MinidoracatBuilderFor42` | `42.22.2-1.14.0` | [`Place.lua` patch](patches/minidoracat-builder/Place.patch). `LoadChunk` checks for missing-tile doors and curtains on the server or in single-player and queues indexed migration work for a bounded `OnTick` worker. Right-click **Reset Builder Migration Cache** in single-player or as a multiplayer admin. The [roof preview patch](patches/minidoracat-builder/RoofShow.patch) supports both sets of placement events. On Build 42.23, the [storage patch](patches/minidoracat-builder/Store.patch) uses ModStorage for its shard index and loads existing ledgers from the world save. Requires game Build `42.22.2` or later. |
+| `apocalipsebr_basementdig_fix` | [Basement Building](https://steamcommunity.com/sharedfiles/filedetails/?id=3806513504), `aparosa_BasementDig` | `1.6.17` | Generates [eight Lua overrides](patches/basement-dig/). Upstream supplies the placement guard and registers growth tiles before merging them after a delay. The companion can use the scoped Java commit for that merge on dedicated servers. Ladder repairs and recovery use bounded workers, and multiplayer floor adoption limits mirror work to the affected basement. Requires game Build `42.20.0` or later. |
 
 ### Why this matters on a multiplayer server
 
@@ -61,6 +61,8 @@ Review the `.patch` files for the local additions and removals with their surrou
 
 Enable `apocalipsebr_bplib` alongside the Basement Building companion to queue multiplayer floor adoption and expansion entities in the same mod lane. Expansion can pause during read-only preparation and revalidates the site before writing. After the structural edit, the additional neighborhood refresh can resume between squares on later ticks. Completed adoptions coalesce their full snapshots over a 500 ms window. [Adoption and publication details](.docs/features/map-load-compatibility-patches.md#basementdig)
 
+With BPLib enabled on the client, the first multiplayer basement snapshot also uses a tick job. It appends eligible rooms directly and targets 2 ms per tick, checking the budget between fully registered basements. [Client registration and fallbacks](.docs/features/map-load-compatibility-patches.md#basementdig)
+
 ## Tests
 
 Run `python -B -m unittest discover -s tests -v` after installing `tests/requirements.txt`. The offline suite checks patch matching, dependency metadata, syntax, startup hooks and rollback. The scheduled Workshop job also downloads the upstream files, applies the patches, compiles every generated override and runs gameplay fixtures against the resulting Lua with mocked game APIs. Before promotion, the build checks that the package contains the tested bytes and expected dependencies. [Test commands and coverage](.docs/features/patch-tests.md)
@@ -69,7 +71,7 @@ Run `python -B -m unittest discover -s tests -v` after installing `tests/require
 | --- | --- |
 | LiuDing Tiles | Server-only marker conversion, correct item height, one synchronized sledgehammer and rollback if the marker remains. |
 | True Swimming | Orphan pontoon removal, dry dock walking, shallow-water opening, save cleanup and server-side swimming XP. |
-| Build Anything | Deferred chunk migration, cache hits and region rechecks, refunds before the worker runs, stale-ledger rejection and sliding-door frame protection. |
+| Build Anything | Build 42.23 shard discovery, older save loading, deferred chunk migration, cache hits and region rechecks, refunds before the worker runs, stale-ledger rejection and sliding-door frame protection. |
 | Basement Building | Deferred ladder discovery, recovery when an anchor chunk arrives late, adoption permission checks and publication after a merge with recovery writes limited to the surviving record. |
 
 The November 26 Workshop run passed its Builder fixture against `42.22.2-1.4.0`. The local `1.5.0` source changed the refund context and required a rebase. CI now logs each upstream source hash and each fixture result to make this comparison easier. [Workflow run](https://github.com/ApocalipseBr/ApocalipseBR-LoadGridSquare-Optimizations/actions/runs/45881594964)
@@ -80,6 +82,7 @@ The Workshop workflow also runs the original and patched Lua through identical e
 
 ## Reports
 
+- [December 10 Workshop refresh and Builder storage compatibility](.docs/reports/2026-12-10-workshop-refresh-and-builder-storage.md)
 - [December 5 Workshop refresh and Basement Building 1.6.16](.docs/reports/2026-12-05-basement-workshop-refresh.md)
 - [Workshop refresh and Build 42.23 placement events](.docs/reports/2026-12-04-workshop-refresh-and-placement-events.md)
 - [Dedicated-server square-load baseline](.docs/reports/2026-11-22-dedicated-server-square-load.md)

@@ -85,3 +85,159 @@
      end
  end
  
+@@ -48,6 +113,9 @@
+ -- 客: 鍵 → { shape = 登録した形, live = aparosa_BD_Rooms.live の中身, z = 階, tiles = 記録の全マス }。
+ -- z と tiles は、記録が丸ごと消えた時（埋め戻し F31）に部屋を外すために覚える（記録はもう届かないため）
+ local registered = {}
++local INITIAL_BUDGET_MS = 2
++local INITIAL_RECORDS_PER_STEP = 8
++local initialTicket, receivedInitial, pendingSnapshot
+ 
+ local function tileList(record)
+     local list = {}
+@@ -59,6 +127,10 @@
+         end
+     end
+     return list
++end
++
++local function remember(record, key, shape)
++    registered[key] = { shape = shape, live = aparosa_BD_Rooms.live[record], z = record.z, tiles = tileList(record) }
+ end
+ 
+ -- 客: 届いた記録で部屋を登録する
+@@ -109,7 +181,7 @@
+                 ok = aparosa_BD_Rooms.renameRecord(record) and ok
+             end
+             if ok then
+-                registered[key] = { shape = shape, live = aparosa_BD_Rooms.live[record], z = record.z, tiles = tileList(record) }
++                remember(record, key, shape)
+                 added = added + 1
+             end
+         else
+@@ -126,8 +198,7 @@
+         aparosa_BD_Rooms.registerRecordsBatch(records, function() return true end)
+         for _, f in ipairs(fresh) do
+             if aparosa_BD_Rooms.live[f.record] then
+-                registered[f.key] = { shape = f.shape, live = aparosa_BD_Rooms.live[f.record], z = f.record.z,
+-                    tiles = tileList(f.record) }
++                remember(f.record, f.key, f.shape)
+                 added = added + 1
+             end
+         end
+@@ -144,16 +215,90 @@
+     log(string.format("sync: received %d records, registered %d, unchanged %d, removed %d", #digs, added, kept, removedN))
+ end
+ 
+-local function onReceive(key, data)
+-    if key ~= KEY or not isClient() or type(data) ~= "table" then
+-        return
+-    end
++local function applyHouse()
++    if aparosa_BD_House then
++        aparosa_BD_House.applyReceived()
++    end
++end
++
++local function applySnapshot(data)
+     ModData.add(KEY, data)
+     applyRecords()
+-    -- 拡張 mod が記録した自作の家（aparosa_BD_House、1.6.1）
+-    if aparosa_BD_House then
+-        aparosa_BD_House.applyReceived()
+-    end
++    applyHouse()
++end
++
++local function initialStep(state, checkpoint)
++    -- A subsequent snapshot can reconcile the records already committed by this job.
++    if pendingSnapshot then
++        local data = pendingSnapshot
++        pendingSnapshot = nil
++        initialTicket = nil
++        applySnapshot(data)
++        return true
++    end
++
++    local deadline = getTimestampMs() + INITIAL_BUDGET_MS
++    local steps = 0
++    while state.next <= #state.digs do
++        local record = state.digs[state.next]
++        local key, shape = keyAndShape(record)
++        if not registered[key] and aparosa_BD_Rooms.registerClientAppend(record) then
++            remember(record, key, shape)
++            state.appended = state.appended + 1
++        else
++            state.fallback[#state.fallback + 1] = record
++        end
++        state.next = state.next + 1
++        steps = steps + 1
++        -- The native append, loaded square refresh and registration bookkeeping stay together.
++        if steps >= INITIAL_RECORDS_PER_STEP or checkpoint() or getTimestampMs() >= deadline then return false end
++    end
++
++    if #state.fallback > 0 then
++        if steps > 0 then return false end
++        -- Keep a single native editor batch for records that cannot safely append.
++        aparosa_BD_Rooms.registerRecordsBatch(state.fallback, function() return true end)
++        for _, record in ipairs(state.fallback) do
++            if aparosa_BD_Rooms.live[record] then
++                local key, shape = keyAndShape(record)
++                remember(record, key, shape)
++            end
++        end
++    end
++    initialTicket = nil
++    log(string.format("initial sync: received %d records, appended %d, fallback %d",
++        #state.digs, state.appended, #state.fallback))
++    applyHouse()
++    return true
++end
++
++local function onReceive(key, data)
++    if key ~= KEY or not isClient() or type(data) ~= "table" then return end
++    if initialTicket and (initialTicket.status == "pending" or initialTicket.status == "running") then
++        pendingSnapshot = data
++        return
++    end
++    if not receivedInitial then
++        receivedInitial = true
++        if getActivatedMods():contains("apocalipsebr_bplib") then
++            local candidate = library or require "ApocalipseBR_BPLib"
++            if candidate and candidate.Jobs and candidate.Jobs.forMod then
++                library = candidate
++                ModData.add(KEY, data)
++                local digs = aparosa_BD_Rooms.saved()
++                if #digs > 0 then
++                    initialTicket = library.Jobs.forMod(OWNER).start(initialStep,
++                        { digs = digs, next = 1, appended = 0, fallback = {} })
++                    if initialTicket then return end
++                else
++                    applyHouse()
++                    return
++                end
++            end
++        end
++    end
++    pendingSnapshot = nil
++    applySnapshot(data)
+ end
+ Events.OnReceiveGlobalModData.Add(onReceive)
+ 
+@@ -170,8 +315,16 @@
+ 
+ Events.OnGameStart.Add(function()
+     if isClient() then
++        ticksLeft = 60
+         Events.OnTick.Add(onTick)
+     end
++end)
++
++Events.OnDisconnect.Add(function()
++    Events.OnTick.Remove(onTick)
++    if initialTicket then library.Jobs.cancel(initialTicket) end
++    initialTicket, receivedInitial, pendingSnapshot = nil, nil, nil
++    registered = {}
+ end)
+ 
+ -- サーバー: 起きた時に記録を全部登録し直す（専用サーバーでは OnGameStart が起きない。IngameState.java 1076 行だけが送る）

@@ -18,6 +18,12 @@ Use lowercase kebab-case filenames and relative Markdown links. Keep this index 
 
 ## Reports
 
+- [2026-12-12 Workshop refresh and Builder 1.14.0](reports/2026-12-12-workshop-refresh-builder-1-14.md) records the published dependency manifests and the light-switch migration regression check.
+
+- [2026-12-12 BasementDig client initial registration](reports/2026-12-12-basementdig-client-initial-registration.md) documents the frame-61 stall, the staged package, and the remaining multiplayer timing check.
+
+- [2026-12-10 Workshop refresh and Builder storage compatibility](reports/2026-12-10-workshop-refresh-and-builder-storage.md) records the four Workshop revisions and Build 42.23 shard recovery checks.
+
 - [2026-12-05 Basement Building Workshop refresh](reports/2026-12-05-basement-workshop-refresh.md) records the four current Workshop revisions, the 1.6.16 room registration rebase and package validation.
 
 - [2026-12-05 Builder Workshop refresh](reports/2026-12-05-builder-workshop-refresh.md) records the Builder 1.11.0 rebase, staged validation and separate Basement Building compatibility failure.

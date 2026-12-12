@@ -21,8 +21,11 @@ GENERATED = {
 }
 GENERATED_TESTS = {
     SWIMMING: ("true_swimming_spec.lua", "true_swimming_dock.lua", "true_swimming_xp_spec.lua"),
-    "minidoracatbuilderfix": ("builder_spec.lua", "roof_show_spec.lua"),
-    "apocalipsebr_basementdig_fix": ("basement_spec.lua", "expansion_spec.lua", "room_commit_spec.lua", "place_guard_spec.lua"),
+    "minidoracatbuilderfix": ("builder_spec.lua", "roof_show_spec.lua", "builder_store_spec.lua"),
+    "apocalipsebr_basementdig_fix": (
+        "basement_spec.lua", "expansion_spec.lua", "room_commit_spec.lua", "place_guard_spec.lua",
+        "client_initial_rooms_spec.lua",
+    ),
 }
 BASEMENT_PLACE_GUARD = "media/lua/shared/aparosa_BasementDig/aparosa_BD_PlaceGuard.lua"
 
