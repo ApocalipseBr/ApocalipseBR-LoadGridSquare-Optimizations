@@ -4,7 +4,7 @@
 
 ## Build 42.23 placement event rename
 
-**Status** Basement Building 1.6.16 handles both event name sets upstream. The Builder roof preview override still supports both sets. During a multiplayer Lua reset, BasementDig 1.6.15 attempted to evaluate Events.OnDoTileBuilding2.Add on Build 42.23.0-RC2. Its second registration used the removed joypad name. Builder 1.9.0 used both removed events in its client roof preview. [December 4 validation](../reports/2026-12-04-workshop-refresh-and-placement-events.md) · [Basement Building refresh](../reports/2026-12-05-basement-workshop-refresh.md)
+**Status** Basement Building 1.6.16 and Build Anything 42.22.2-1.14.1 handle both event name sets upstream. During a multiplayer Lua reset, BasementDig 1.6.15 attempted to evaluate Events.OnDoTileBuilding2.Add on Build 42.23.0-RC2. Its second registration used the removed joypad name. Builder 1.9.0 used both removed events in its client roof preview. [December 4 validation](../reports/2026-12-04-workshop-refresh-and-placement-events.md) · [Basement Building refresh](../reports/2026-12-05-basement-workshop-refresh.md)
 
 ## Builder debug compiler limit
 

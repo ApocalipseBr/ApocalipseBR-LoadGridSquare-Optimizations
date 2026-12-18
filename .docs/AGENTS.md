@@ -18,6 +18,8 @@ Use lowercase kebab-case filenames and relative Markdown links. Keep this index 
 
 ## Reports
 
+- [2026-12-14 Workshop refresh and Builder 1.14.1](reports/2026-12-14-workshop-refresh-builder-1-14-1.md) records the published manifests and the switch to Builder's upstream roof preview.
+
 - [2026-12-12 Workshop refresh and Builder 1.14.0](reports/2026-12-12-workshop-refresh-builder-1-14.md) records the published dependency manifests and the light-switch migration regression check.
 
 - [2026-12-12 BasementDig client initial registration](reports/2026-12-12-basementdig-client-initial-registration.md) documents the frame-61 stall, the staged package, and the remaining multiplayer timing check.

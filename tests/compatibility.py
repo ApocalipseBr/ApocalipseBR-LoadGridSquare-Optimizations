@@ -27,7 +27,10 @@ GENERATED_TESTS = {
         "client_initial_rooms_spec.lua",
     ),
 }
-BASEMENT_PLACE_GUARD = "media/lua/shared/aparosa_BasementDig/aparosa_BD_PlaceGuard.lua"
+UPSTREAM_FIXTURE_FILES = {
+    "minidoracatbuilderfix": "media/lua/client/MinidoracatBuilder/RoofShow.lua",
+    "apocalipsebr_basementdig_fix": "media/lua/shared/aparosa_BasementDig/aparosa_BD_PlaceGuard.lua",
+}
 
 
 def build_number(version):
@@ -143,7 +146,7 @@ def generate_companion(workshop_root, companion, *, reviewed):
             raise ValueError(f"Unexpected Lua fixture request: {requested_companion}/{path}")
         if path in generated:
             return generated[path]
-        if companion == "apocalipsebr_basementdig_fix" and path == BASEMENT_PLACE_GUARD:
+        if path == UPSTREAM_FIXTURE_FILES.get(companion):
             source = original.get(path.lower())
             if source is None or not source.as_posix().endswith("/" + path):
                 raise ValueError(f"{label}: missing exact upstream path {path}")

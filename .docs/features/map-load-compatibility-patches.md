@@ -35,7 +35,7 @@ The mod dependency in `42/mod.info` orders each original before its companion. B
 
 ## MinidoracatBuilder
 
-- **Original** Build Anything by Minidoracat, Workshop `3830045886`, mod ID `MinidoracatBuilderFor42`. The inspected release is `42.22.2-1.14.0`. [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886)
+- **Original** Build Anything by Minidoracat, Workshop `3830045886`, mod ID `MinidoracatBuilderFor42`. The inspected release is `42.22.2-1.14.1`. [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3830045886)
 - **Override** Generates `42/media/lua/shared/MinidoracatBuilder/Place.lua` from the [placement diff](../../patches/minidoracat-builder/Place.patch).
 - **Dispatch and scan** The original ran `Place.migrate` on special objects during each `LoadGridsquare` callback. The companion queues a cursor for chunks that need work. The worker tracks the level, tile and object index so it can resume inside a dense square. It revalidates the square against the live cell, drops scans for unloaded chunks when detected, restarts a cursor when its chunk instance is loaded again, and caches static overlay and corner classifications.
 - **Migration index** The server and single-player can skip ordinary migration for previously verified empty chunks and revisit just the recorded candidate squares in other cached chunks. Multiplayer clients continue to use bounded discovery. The separate missing-tile check runs on every authoritative chunk load and hands off to the author's `OnTickEvenPaused` handler. See the [migration cache feature](minidoracatbuilder-migration-cache.md) for persistence, invalidation, manual reset and validation.
@@ -44,7 +44,7 @@ The mod dependency in `42/mod.info` orders each original before its companion. B
 - **Latency and limits** Up to 256 scan steps and eight queued repair jobs share a 2 ms time target per tick. The check comes between steps, so a native call may run longer. Changes can become visible after a delay. The cursor is runtime-only and the patch requires Build 42.22.2 or later.
 
 - **World ledger storage** The generated [Store.lua](../../patches/minidoracat-builder/Store.patch) uses `getModStorage()` on Build 42.23 for a per-world index of the highest shard in each ledger. Global Object System files in the world save remain the source of truth. The engine verifies the indexed shard and checks for newer ones without registering speculative systems. It also recovers the index when missing, stale or unreadable. Earlier builds use their existing file check.
-- **Roof preview** The generated [RoofShow.lua](../../patches/minidoracat-builder/RoofShow.patch) restores sprite types on the keyboard and joypad building events. Build 42.23 supplies OnDoTileBuilding_Keyboard and OnDoTileBuilding_Joypad. Older builds use OnDoTileBuilding2 and OnDoTileBuilding3. Each input registers on the first available name.
+- **Roof preview** Upstream `RoofShow.lua` restores sprite types on the keyboard and joypad building events. The Workshop build tests the upstream file directly. Build 42.23 supplies OnDoTileBuilding_Keyboard and OnDoTileBuilding_Joypad. Older builds use OnDoTileBuilding2 and OnDoTileBuilding3. Each input registers on the first available name.
 
 ## BasementDig
 
